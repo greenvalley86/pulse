@@ -40,11 +40,25 @@ Double-click `index.html` (or run `open index.html`). Everything except offline 
 
 There are no image files. Each exercise is a short list of **keyframe poses** in `js/poses.js`, made of joint angles for the torso, arms and legs. `js/figure.js` turns these into a shaped, shaded body and animates between the poses. It also:
 
-- rests the lowest point of the body on the mat automatically,
-- keeps planted hands and feet from sliding (`$anc`),
-- solves contacts such as "hands and toes both on the floor" (`$fit`).
+- rests the lowest point of the body on the mat automatically, or a chosen contact with `ground` (e.g. `'hN'` keeps the hands on the mat in plank moves),
+- keeps planted hands and feet from sliding (`anchor` / `$anc`),
+- solves contacts such as "hands and toes both on the floor" (`$fit`; `dx` matches two points horizontally, `x: 'f0'` keeps a point where it was in the first frame),
+- keeps feet planted while the hips move with leg IK (`$ik`, used by the bridges and dips),
+- starts a frame from the previous solved one (`$prev`),
+- foreshortens a swinging leg instead of letting it cut through the mat (`clearFloor`),
+- draws legs in front of the torso for seated front views (`legsFront`) and one band loop around both thighs (`props.loopBoth`).
 
-To tweak a movement, open `gallery.html`, find the exercise, adjust its angles in `poses.js`, and refresh.
+Angles interpolate linearly, so write equivalent angles (e.g. 202 instead of -158) when a limb would otherwise swing the long way round.
+
+To tweak a movement, open `gallery.html`, find the exercise, adjust its angles in `poses.js`, and refresh. `gallery.html?frames=1&samples=8&only=deadBug,squat&body=male` shows 8 evenly spaced moments of each listed move, which catches problems between keyframes.
+
+## Features and where they live
+
+- **Progress tab** (`viewProgress` in `app.js`): year heatmap, workouts, time, calories, streaks (rest days don't break them), workout mix.
+- **Backup** (Settings): exports a JSON file through the iOS share sheet; import merges without double-counting. Storage key `pulse.v1` holds `settings`, `history` (date → workout ids), `mins`, `kcal`, `lastBackup`.
+- **Calories**: `MET` table in `app.js`. Movement cost `(MET − 1) × 3.5 × kg / 200` per minute plus Mifflin–St Jeor resting burn. Needs at least a weight in Settings → About you.
+- **Watch demo**: the exercise sheet opens a YouTube search (`ytQuery` adds HIIT / Pilates / resistance band context).
+- **Updates**: the app checks for a new service worker whenever it comes to the front and reloads itself (never mid-workout). Settings shows the version.
 
 ---
 
