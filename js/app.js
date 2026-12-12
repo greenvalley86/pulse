@@ -6,11 +6,11 @@
 
   // ---------------------------------------------------------------- state
   const KEY = 'pulse.v1';
-  const DEFAULTS = { body: 'female', sound: true, voice: true, rest: 40 };
+  const DEFAULTS = { body: 'female', sound: true, voice: true, rest: 40, units: 'imperial', sex: '', age: null, heightCm: null, weightKg: null };
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
   const saved = load();
   // history: { 'YYYY-MM-DD': [workoutId, ...] } kept forever. mins: actual minutes per day (newer entries).
-  const state = { settings: Object.assign({}, DEFAULTS, saved.settings || {}), history: saved.history || {}, mins: saved.mins || {}, lastBackup: saved.lastBackup || null };
+  const state = { settings: Object.assign({}, DEFAULTS, saved.settings || {}), history: saved.history || {}, mins: saved.mins || {}, kcal: saved.kcal || {}, lastBackup: saved.lastBackup || null };
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ } }
 
   // ---------------------------------------------------------------- utils
@@ -58,6 +58,8 @@
     download: '<path d="M12 3.5v11M7.5 10L12 14.5 16.5 10"/><path d="M4 17v1.5A2 2 0 0 0 6 20.5h12a2 2 0 0 0 2-2V17"/>',
     left: '<path d="M14.5 6L8.5 12l6 6"/>',
     right: '<path d="M9.5 6l6 6-6 6"/>',
+    fire: '<path d="M12 21c-3.6 0-6.2-2.5-6.2-6 0-2.9 1.7-4.6 3.2-6.1.3 1.6 1 2.6 2 3-.4-3.3.9-6.2 3-8.4.6 3.4 4.4 5.6 4.4 11.1 0 3.6-2.7 6.4-6.4 6.4z"/><path d="M12 21c-1.5 0-2.6-1.1-2.6-2.6 0-1.6 1.4-2.5 2.6-3.9 1.2 1.4 2.6 2.3 2.6 3.9 0 1.5-1.1 2.6-2.6 2.6z"/>',
+    yt: '<rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="M10 9.2v5.6l4.8-2.8z" fill="currentColor" stroke="none"/>',
     sparkle: '<path d="M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>'
   };
@@ -135,6 +137,36 @@
     const moves = new Set(steps.filter(s => s.kind === 'work').map(s => s.n)).size;
     return { steps, total: D.totalSeconds(steps), moves };
   }
+  // ---------------------------------------------------------------- calories
+  // Effort per step as METs (Compendium of Physical Activities, 2024 edition, closest entries):
+  // HIIT intervals ~8 (calisthenics, vigorous), band circuits ~5, Pilates ~3, stretching ~2.3.
+  // Total kcal/min = movement cost above rest, (MET - 1) x 3.5 mL/kg/min x weight (ACSM),
+  // plus your own resting burn from age, sex, height and weight (Mifflin-St Jeor).
+  const MET = {
+    hiit: { warmup: 4.0, ready: 2.0, work: 8.0, rest: 4.0, break: 2.5, cooldown: 2.3 },
+    strength: { warmup: 3.5, ready: 2.0, work: 5.0, rest: 2.0, break: 2.0, cooldown: 2.3 },
+    pilates: { warmup: 3.0, ready: 1.5, work: 3.3, rest: 2.0, break: 2.0, cooldown: 2.3 }
+  };
+  function restingKcalPerMin() {
+    const st = state.settings;
+    if (!(st.weightKg > 0)) return null;
+    const age = st.age > 0 ? st.age : 35, h = st.heightCm > 0 ? st.heightCm : (st.sex === 'male' ? 176 : st.sex === 'female' ? 163 : 170);
+    const sexAdj = st.sex === 'male' ? 5 : st.sex === 'female' ? -161 : -78;
+    return Math.max(800, 10 * st.weightKg + 6.25 * h - 5 * age + sexAdj) / 1440;
+  }
+  const hasProfile = () => restingKcalPerMin() !== null;
+  function kcalFor(w, steps) {
+    const r = restingKcalPerMin(); if (r === null || !w) return null;
+    steps = steps || stepsFor(w);
+    const perMetMin = 3.5 * state.settings.weightKg / 200; // kcal per MET-minute
+    return Math.round(steps.reduce((a, x) => a + ((MET[w.type][x.kind] || 2) - 1) * perMetMin * x.dur / 60 + r * x.dur / 60, 0));
+  }
+  function kcalOn(k) {
+    if (state.kcal[k]) return state.kcal[k];
+    return (state.history[k] || []).reduce((a, id) => a + (kcalFor(D.WORKOUTS[id]) || 0), 0);
+  }
+  const kcalChip = w => { const c = kcalFor(w); return c ? `<span class="chip">${icon('fire')}≈${c} kcal</span>` : ''; };
+
   function doneOn(d) { return (state.history[dateKey(d)] || []).length > 0; }
   function weekDates() {
     const t = today(), dow = (t.getDay() + 6) % 7, mon = new Date(t.getFullYear(), t.getMonth(), t.getDate() - dow);
@@ -162,7 +194,7 @@
       const s = summary(w), ty = TYPE[w.type], first = s.steps.find(x => x.kind === 'work');
       const done = doneOn(d);
       hero = `<section class="hero glass">
-        <div class="chip-row"><span class="chip tint" style="--tint:${ty.color}">${icon(ty.icon)}${ty.label}</span><span class="chip">${icon('clock')}${mins(s.total)} min</span>${done ? `<span class="chip">${icon('check')}Done</span>` : ''}</div>
+        <div class="chip-row"><span class="chip tint" style="--tint:${ty.color}">${icon(ty.icon)}${ty.label}</span><span class="chip">${icon('clock')}${mins(s.total)} min</span>${kcalChip(w)}${done ? `<span class="chip">${icon('check')}Done</span>` : ''}</div>
         <h2>${esc(w.name)}</h2><div class="sub">${esc(w.tagline)}</div>
         <div class="stage" data-fig="${first.a}" data-aspect="1.35"></div>
         <div class="stats">
@@ -217,7 +249,7 @@
       <div class="list glass">${Object.values(D.WORKOUTS).map(w => {
         const s = summary(w), ty = TYPE[w.type], first = s.steps.find(x => x.kind === 'work');
         return `<a class="row press" href="#/w/${w.id}"><div class="thumb" data-fig="${first.a}" data-static="1"></div>
-          <div class="tx"><div class="t">${esc(w.name)}</div><div class="s">${esc(w.tagline)}</div></div><div class="end">${mins(s.total)}m${icon('chev')}</div></a>`;
+          <div class="tx"><div class="t">${esc(w.name)}</div><div class="s">${esc(w.tagline)}</div></div><div class="end"><span class="endk">${mins(s.total)}m${kcalFor(w) ? `<small>${kcalFor(w)} kcal</small>` : ''}</span>${icon('chev')}</div></a>`;
       }).join('')}</div>
     </div>${tabbar('plan')}`;
   }
@@ -230,8 +262,8 @@
       <div class="tx"><div class="t">${esc(it.n)}</div><div class="s">${esc(meta)}</div></div><div class="end">${icon('chev')}</div></button>`;
     const sideTxt = it => it.side === 'split' ? ' per side' : '';
     const flat = []; // for the detail sheet
-    const sec = (title, note, items, metaFn) => {
-      const rows = items.map(it => { flat.push(it); return row(it, flat.length - 1, metaFn(it)); }).join('');
+    const sec = (title, note, items, metaFn, kind) => {
+      const rows = items.map(it => { flat.push(Object.assign({ _sec: kind || 'main' }, it)); return row(it, flat.length - 1, metaFn(it)); }).join('');
       return `<div class="sec-label"><h4>${title}</h4><span>${note || ''}</span></div><div class="list glass">${rows}</div>`;
     };
     let main = '';
@@ -246,15 +278,15 @@
     const html = `<div class="view">
       <div class="topbar"><a class="icon-btn glass press" href="#/plan" aria-label="Back">${icon('back')}</a><span></span></div>
       <section class="detail-head glass">
-        <div class="chip-row" style="display:flex;gap:8px"><span class="chip tint" style="--tint:${ty.color}">${icon(ty.icon)}${ty.label}</span><span class="chip">${icon('clock')}${mins(s.total)} min</span></div>
+        <div class="chip-row" style="display:flex;gap:8px"><span class="chip tint" style="--tint:${ty.color}">${icon(ty.icon)}${ty.label}</span><span class="chip">${icon('clock')}${mins(s.total)} min</span>${kcalChip(w)}</div>
         <h1 class="large-title" style="margin:12px 0 0">${esc(w.name)}</h1>
         <p class="sub">${esc(w.focus)}</p>
         <div class="meta"><span class="chip">${icon(w.type === 'strength' ? 'band' : 'mat')}${esc(w.equipment)}</span><span class="chip">${s.moves} moves</span></div>
         <button class="btn-primary" data-start="${w.id}">${icon('play')}Start workout</button>
       </section>
-      ${sec('Warm-up', `${mins(wuT)} min`, w.warmup, it => it.t + ' sec' + sideTxt(it))}
+      ${sec('Warm-up', `${mins(wuT)} min`, w.warmup, it => it.t + ' sec' + sideTxt(it), 'warmup')}
       ${main}
-      ${sec('Cool-down', `${mins(cdT)} min`, w.cooldown, it => it.t + ' sec' + sideTxt(it))}
+      ${sec('Cool-down', `${mins(cdT)} min`, w.cooldown, it => it.t + ' sec' + sideTxt(it), 'cooldown')}
     </div>${tabbar('plan')}`;
     viewWorkout.flat = flat;
     return html;
@@ -291,6 +323,9 @@
     const yearKeys = Object.keys(state.history).filter(k => k.startsWith(Y + '-') && state.history[k].length);
     const count = yearKeys.reduce((a, k) => a + state.history[k].length, 0);
     const minutes = yearKeys.reduce((a, k) => a + minutesOn(k), 0);
+    const kcal = hasProfile() ? yearKeys.reduce((a, k) => a + kcalOn(k), 0) : null;
+    const fmtK = n => n >= 10000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + 'k' : n.toLocaleString();
+    const thisMonth = Y === now.getFullYear() ? Object.keys(state.history).filter(k => k.startsWith(tk.slice(0, 7))).reduce((a, k) => a + state.history[k].length, 0) : null;
     const st = streaks();
     const byType = { hiit: 0, strength: 0, pilates: 0 };
     yearKeys.forEach(k => state.history[k].forEach(id => { const w = D.WORKOUTS[id]; if (w) byType[w.type]++; }));
@@ -324,8 +359,10 @@
       <div class="pstats">
         <div class="stat glass"><b>${count}</b><span>workouts</span></div>
         <div class="stat glass"><b>${minutes >= 600 ? (minutes / 60).toFixed(minutes >= 6000 ? 0 : 1) : minutes}</b><span>${minutes >= 600 ? 'hours' : 'minutes'}</span></div>
+        <div class="stat glass"><b>${kcal === null ? '—' : fmtK(kcal)}</b><span>${kcal === null ? '<a href="#/settings">add weight</a>' : 'kcal (est.)'}</span></div>
         <div class="stat glass"><b>${st.current}</b><span>current streak</span></div>
         <div class="stat glass"><b>${st.best}</b><span>best streak</span></div>
+        <div class="stat glass"><b>${thisMonth === null ? Math.round(count / 12 * 10) / 10 : thisMonth}</b><span>${thisMonth === null ? 'per month' : 'this month'}</span></div>
       </div>
       <div class="section-h"><h3>Year at a glance</h3><span class="foot">${monthCounts[bestM] ? 'Best: ' + MN[bestM] : ''}</span></div>
       <div class="heat glass">${months}</div>
@@ -341,7 +378,7 @@
 
   // ---------------------------------------------------------------- backup
   function backupBlob() {
-    const data = { app: 'PULSE', format: 1, exportedAt: new Date().toISOString(), settings: state.settings, history: state.history, mins: state.mins };
+    const data = { app: 'PULSE', format: 1, exportedAt: new Date().toISOString(), settings: state.settings, history: state.history, mins: state.mins, kcal: state.kcal };
     return new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
   }
   async function exportBackup() {
@@ -373,6 +410,8 @@
       if (out.length) state.history[k] = out;
       const tm = data.mins && +data.mins[k];
       if (tm > 0 && tm < 600) state.mins[k] = Math.max(state.mins[k] || 0, Math.round(tm));
+      const tc = data.kcal && +data.kcal[k];
+      if (tc > 0 && tc < 5000) state.kcal[k] = Math.max(state.kcal[k] || 0, Math.round(tc));
     }
     save(); route();
     toast(added ? `Restored ${added} workout${added === 1 ? '' : 's'}` : 'Already up to date');
@@ -390,6 +429,17 @@
         <button data-body="female" class="press ${st.body === 'female' ? 'on' : ''}"><div class="thumb" data-figbody="female"></div>Woman</button>
         <button data-body="male" class="press ${st.body === 'male' ? 'on' : ''}"><div class="thumb" data-figbody="male"></div>Man</button>
       </div></div>
+      <div class="group-h">About you</div>
+      <div class="group glass profile">
+        <div class="cell"><div class="lbl">Units</div>${seg('units', ['imperial', 'metric'], v => v === 'imperial' ? 'lb · ft' : 'kg · cm')}</div>
+        <div class="cell"><div class="lbl">Sex</div>${seg('sex', ['female', 'male', ''], v => v === '' ? 'Skip' : v[0].toUpperCase() + v.slice(1))}</div>
+        <label class="cell"><div class="lbl">Age</div><span class="field"><input type="number" inputmode="numeric" min="13" max="100" data-prof="age" value="${st.age || ''}" placeholder="—"><i>years</i></span></label>
+        ${st.units === 'metric'
+          ? `<label class="cell"><div class="lbl">Height</div><span class="field"><input type="number" inputmode="decimal" min="100" max="230" data-prof="cm" value="${st.heightCm ? Math.round(st.heightCm) : ''}" placeholder="—"><i>cm</i></span></label>`
+          : `<div class="cell"><div class="lbl">Height</div><span class="field-pair"><span class="field"><input type="number" inputmode="numeric" min="3" max="7" data-prof="ft" value="${st.heightCm ? Math.floor(Math.round(st.heightCm / 2.54) / 12) : ''}" placeholder="—"><i>ft</i></span><span class="field"><input type="number" inputmode="numeric" min="0" max="11" data-prof="in" value="${st.heightCm ? Math.round(st.heightCm / 2.54) % 12 : ''}" placeholder="—"><i>in</i></span></span></div>`}
+        <label class="cell"><div class="lbl">Weight</div><span class="field"><input type="number" inputmode="decimal" min="30" max="700" step="0.1" data-prof="${st.units === 'metric' ? 'kg' : 'lb'}" value="${st.weightKg ? (st.units === 'metric' ? Math.round(st.weightKg * 10) / 10 : Math.round(st.weightKg / 0.45359237)) : ''}" placeholder="—"><i>${st.units === 'metric' ? 'kg' : 'lb'}</i></span></label>
+      </div>
+      <p class="group-foot">${hasProfile() ? 'Calorie estimates are on.' : 'Add at least your weight to see calorie estimates.'} Estimates add each move's effort (Compendium of Physical Activities, scaled by weight) to your resting burn (from age, sex, height and weight). Stays on this phone.</p>
       <div class="group-h">Workouts</div>
       <div class="group glass">
         <div class="cell"><div><div class="lbl">Rest between moves</div><div class="hint">Strength days</div></div>${seg('rest', [30, 40, 45], v => v + 's')}</div>
@@ -412,7 +462,29 @@
   }
 
   // ---------------------------------------------------------------- sheet
-  function openSheet(item) {
+  // Search YouTube for the move. Opens the YouTube app on iPhone when it's installed, otherwise youtube.com.
+  function ytQuery(item, w) {
+    const name = item.n.replace(/\s*\+\s*/g, ' and ').replace(/&/g, 'and');
+    const ctx = item.kind === 'warmup' || item.kind === 'cooldown' || item._sec === 'warmup' || item._sec === 'cooldown' ? ''
+      : w && w.type === 'hiit' ? 'HIIT ' : w && w.type === 'pilates' && !/pilates/i.test(name) ? 'Pilates '
+      : w && w.type === 'strength' && !/band|wall|push-up/i.test(name) ? 'resistance band ' : '';
+    return `${name} ${ctx}exercise demonstration`;
+  }
+  function openYouTube(q) {
+    const web = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q);
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!ios) { window.open(web, '_blank', 'noopener'); return; }
+    let left = false;
+    const away = () => { left = true; };
+    window.addEventListener('blur', away); document.addEventListener('visibilitychange', away);
+    location.href = 'youtube://www.youtube.com/results?search_query=' + encodeURIComponent(q);
+    setTimeout(() => {
+      window.removeEventListener('blur', away); document.removeEventListener('visibilitychange', away);
+      if (!left) window.open(web, '_blank'); // YouTube app not installed
+    }, 1600);
+  }
+
+  function openSheet(item, w) {
     const wrap = document.createElement('div');
     wrap.className = 'sheet-wrap';
     const meta = item.t ? item.t + ' seconds' + (item.side === 'split' ? ' per side' : '') : item.reps ? (item.repsLabel || item.reps + (item.side ? ' per side' : ' reps')) : '20 seconds';
@@ -422,11 +494,15 @@
       <div class="stage" data-fig="${item.a}" data-aspect="1.3"></div>
       <p style="margin:0 2px 6px">${esc(item.cue || '')}</p>
       ${item.easy ? `<p class="sub" style="margin:0 2px 14px"><b>Easier:</b> ${esc(item.easy)}</p>` : ''}
+      <button class="btn-glass press glass yt-btn" data-yt style="width:100%;margin-top:8px">${icon('yt')}Watch demo on YouTube</button>
       <button class="btn-glass press glass" data-close style="width:100%;margin-top:8px">Close</button></div>`;
     document.body.appendChild(wrap);
     mountFigures(wrap);
     const close = () => wrap.remove();
-    wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('[data-close]')) close(); });
+    wrap.addEventListener('click', e => {
+      if (e.target.closest('[data-yt]')) { openYouTube(ytQuery(item, w)); return; }
+      if (e.target === wrap || e.target.closest('[data-close]')) close();
+    });
   }
   function toast(msg) {
     const t = document.createElement('div'); t.className = 'toast glass strong'; t.textContent = msg;
@@ -455,6 +531,24 @@
   }
   window.addEventListener('hashchange', route);
   app.addEventListener('change', e => {
+    const pf = e.target.closest('[data-prof]');
+    if (pf) {
+      const st = state.settings, v = parseFloat(pf.value), ok = v > 0 && isFinite(v);
+      const field = pf.dataset.prof;
+      if (field === 'age') st.age = ok && v >= 13 && v <= 100 ? Math.round(v) : null;
+      if (field === 'cm') st.heightCm = ok && v >= 100 && v <= 230 ? v : null;
+      if (field === 'ft' || field === 'in') {
+        const ft = parseFloat($('[data-prof="ft"]', app).value) || 0, inch = parseFloat($('[data-prof="in"]', app).value) || 0;
+        const cm = (ft * 12 + inch) * 2.54;
+        st.heightCm = cm >= 100 && cm <= 230 ? cm : null;
+      }
+      if (field === 'kg') st.weightKg = ok && v >= 30 && v <= 320 ? v : null;
+      if (field === 'lb') st.weightKg = ok && v >= 66 && v <= 700 ? v * 0.45359237 : null;
+      save();
+      const foot = pf.closest('.group').nextElementSibling;
+      if (foot) foot.firstChild.textContent = hasProfile() ? 'Calorie estimates are on.' : 'Add at least your weight to see calorie estimates.';
+      return;
+    }
     const inp = e.target.closest('[data-import]');
     if (!inp || !inp.files[0]) return;
     const f = inp.files[0];
@@ -466,11 +560,11 @@
     const t = e.target.closest('button, [data-start]');
     if (!t) return;
     if (t.dataset.start) { startWorkout(t.dataset.start); return; }
-    if (t.dataset.ex) { const idx = +t.dataset.ex.split(':')[1]; openSheet(viewWorkout.flat[idx]); return; }
+    if (t.dataset.ex) { const idx = +t.dataset.ex.split(':')[1]; openSheet(viewWorkout.flat[idx], D.WORKOUTS[t.dataset.ex.split(':')[0]]); return; }
     if (t.dataset.body) { state.settings.body = t.dataset.body; save(); route(); return; }
-    if (t.dataset.set) { state.settings[t.dataset.set] = isNaN(+t.dataset.val) ? t.dataset.val : +t.dataset.val; save(); route(); return; }
+    if (t.dataset.set) { const v = t.dataset.val; state.settings[t.dataset.set] = v === '' || isNaN(+v) ? v : +v; save(); route(); return; }
     if (t.dataset.toggle) { const k = t.dataset.toggle; state.settings[k] = !state.settings[k]; save(); route(); return; }
-    if ('reset' in t.dataset) { if (confirm('Clear your workout history? Export a backup first if you might want it back.')) { state.history = {}; state.mins = {}; save(); toast('History cleared'); route(); } }
+    if ('reset' in t.dataset) { if (confirm('Clear your workout history? Export a backup first if you might want it back.')) { state.history = {}; state.mins = {}; state.kcal = {}; save(); toast('History cleared'); route(); } }
     if ('export' in t.dataset) { exportBackup(); return; }
     if (t.dataset.year) { progressYear += +t.dataset.year; route(); }
   });
@@ -694,7 +788,12 @@
     p.running = false; p.finished = true;
     const k = dateKey(today());
     state.history[k] = (state.history[k] || []).concat(p.w.id);
-    state.mins[k] = (state.mins[k] || 0) + Math.max(1, Math.round((Date.now() - p.startedAt) / 60000));
+    const actualMin = Math.max(1, Math.round((Date.now() - p.startedAt) / 60000));
+    state.mins[k] = (state.mins[k] || 0) + actualMin;
+    // scale the plan's estimate by how much of it was done (skips shorten it; pauses don't count extra)
+    const planned = kcalFor(p.w, p.steps), plannedMin = D.totalSeconds(p.steps) / 60;
+    const kc = planned ? Math.round(planned * Math.min(1, actualMin / plannedMin)) : 0;
+    if (kc) state.kcal[k] = (state.kcal[k] || 0) + kc;
     save();
     keepAwake(false);
     audio.chime(true); setTimeout(() => audio.chime(true), 350);
@@ -710,7 +809,7 @@
         <div class="sub">You showed up for yourself today.</div>
         <div class="stats">
           <div class="stat"><b>${minsDone}</b><span>${minsDone === 1 ? 'minute' : 'minutes'}</span></div>
-          <div class="stat"><b>${works}</b><span>moves</span></div>
+          ${kc ? `<div class="stat"><b>≈${kc}</b><span>kcal</span></div>` : `<div class="stat"><b>${works}</b><span>moves</span></div>`}
           <div class="stat"><b>${weekCount}</b><span>this week</span></div></div>
         <button class="btn-primary" data-p="finish">Done</button>
       </div>`;
