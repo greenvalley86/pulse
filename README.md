@@ -1,5 +1,7 @@
 # PULSE
 
+*Find your rhythm. Build your strength. Energetic, modern, and versatile.*
+
 A weekly home-workout web app for iPhone: HIIT, strength and Pilates sessions, about 25–30 minutes each. All you need is a resistance band and an exercise mat. It installs to the Home Screen as a PWA and works offline.
 
 | Day | Workout |

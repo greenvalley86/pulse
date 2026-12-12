@@ -209,6 +209,7 @@
       case 'kF': return S.kF[0];
       case 'knees': return (S.kN[0] + S.kF[0]) / 2;
       case 'hip': return S.H[0];
+      case 'sh': return S.Sh ? S.Sh[0] : S.N[0];
       default: return null; // 'none'
     }
   }
@@ -219,9 +220,11 @@
     for (const k in f) if (k[0] !== '$') p[k] = f[k];
     return p;
   }
-  function applyFit(p, fit, B, view) {
+  // S0 = skeleton of the animation's first frame, for fits that keep a point where it started
+  function applyFit(p, fit, B, view, S0) {
     const fits = Array.isArray(fit) ? fit : [fit];
-    for (const F of fits) {
+    // coupled constraints converge after a few passes
+    for (let pass = 0; pass < (fits.length > 1 ? 6 : 1); pass++) for (const F of fits) {
       const set = x => {
         p[F.p] = x;
         if (F.link) for (const k in F.link) p[k] = x + F.link[k];
@@ -229,7 +232,12 @@
       const err = x => {
         set(x);
         const S = skeleton(p, B, view);
-        if (F.x !== undefined) return contact(S, B, F.a)[0] - anchorX(S, 'feet') - F.x;
+        if (F.dx !== undefined) return contact(S, B, F.a)[0] - contact(S, B, F.b)[0] - F.dx; // horizontal match between two points
+        if (F.x !== undefined) {
+          const rel = F.rel || 'feet';
+          const target = F.x === 'f0' ? contact(S0, B, F.a)[0] - anchorX(S0, rel) : F.x;
+          return contact(S, B, F.a)[0] - anchorX(S, rel) - target;
+        }
         return contact(S, B, F.a)[1] - contact(S, B, F.b)[1];
       }
       let lo = F.lo, hi = F.hi, elo = err(lo), ehi = err(hi);
@@ -243,14 +251,42 @@
     return p;
   }
 
+  // Two-bone leg IK: keep each listed ankle where it was in frame 0, measured from an anchor point
+  // ($ik: { legs: ['N','F'], rel: 'sh' | 'hands' | 'hip' }). The knee bends toward the front/up.
+  function anchorPt(S, rel) {
+    if (rel === 'sh') return S.Sh || S.N;
+    if (rel === 'hands') return [(S.hN[0] + S.hF[0]) / 2, (S.hN[1] + S.hF[1]) / 2];
+    return S.H;
+  }
+  function applyIK(p, ik, B, view, S0) {
+    const S = skeleton(p, B, view), a0 = anchorPt(S0, ik.rel), a1 = anchorPt(S, ik.rel);
+    for (const s of ik.legs) {
+      const T = [S0['a' + s][0] - a0[0] + a1[0], S0['a' + s][1] - a0[1] + a1[1]];
+      const H = S['hip' + s], th = B.th, sh = B.sh;
+      let dx = T[0] - H[0], dy = T[1] - H[1], d = Math.hypot(dx, dy);
+      d = Math.min(d, th + sh - .01);
+      const base = Math.atan2(dx, dy) / D2R;
+      const alpha = Math.acos(Math.max(-1, Math.min(1, (th * th + d * d - sh * sh) / (2 * th * d)))) / D2R;
+      const t = base + (ik.bend || 1) * alpha;
+      const K = add(H, dir(t), th);
+      p['l' + s + '1'] = t; p['l' + s + '2'] = Math.atan2(T[0] - K[0], T[1] - K[1]) / D2R;
+      p['l' + s + '1s'] = 1; p['l' + s + '2s'] = 1;
+    }
+  }
+
   const cache = new Map();
   function compile(anim, bodyName) {
     const key = anim.id + ':' + bodyName + ':' + (anim._mirror ? 1 : 0);
     if (cache.has(key)) return cache.get(key);
     const B = BODIES[bodyName], view = anim.view || 'side';
+    let S0 = null, prev = null;
     const frames = anim.frames.map(f => {
-      const p = fullPose(anim.base, f);
-      if (f.$fit) applyFit(p, f.$fit, B, view);
+      // $prev: start from the previous solved frame (keeps solved angles like the torso)
+      const p = f.$prev && prev ? Object.assign({}, prev, Object.fromEntries(Object.entries(f).filter(e => e[0][0] !== '$'))) : fullPose(anim.base, f);
+      if (f.$fit) applyFit(p, f.$fit, B, view, S0);
+      if (f.$ik && S0) applyIK(p, f.$ik, B, view, S0);
+      if (!S0) S0 = skeleton(p, B, view);
+      prev = p;
       return { p, w: f.$w || 1, anc: f.$anc || anim.anchor || 'feet', ease: f.$ease || anim.ease || 'io' };
     });
     // anchor offsets
@@ -294,7 +330,27 @@
     const s = ease[a.ease](Math.min(1, t / a.w));
     const p = {};
     for (const k of NUM_KEYS) p[k] = lerp(a.p[k], b.p[k], s);
-    const S = skeleton(p, B, view);
+    let S = skeleton(p, B, view);
+    // clearFloor: a swinging leg that would cut through the mat is foreshortened (knee swings out
+    // to the side) just enough to clear it. The floor is the ground contact (e.g. the hands).
+    if (C.anim.clearFloor && C.anim.ground) {
+      const floorY = () => Math.max(...[].concat(C.anim.ground).map(g => contact(S, B, g)[1]));
+      const low = (S, s) => Math.max(S['k' + s][1] + B.r.kn, S['a' + s][1] + B.r.ank, S['toe' + s][1] + B.r.toe, S['heel' + s][1] + B.r.heel);
+      for (const s of ['N', 'F']) {
+        const f0 = floorY();
+        if (low(S, s) <= f0 + 1) continue;
+        const s1 = p['l' + s + '1s'], s2 = p['l' + s + '2s'];
+        let lo = .3, hi = 1;
+        for (let it = 0; it < 18; it++) {
+          const k = (lo + hi) / 2;
+          p['l' + s + '1s'] = s1 * k; p['l' + s + '2s'] = s2 * k;
+          S = skeleton(p, B, view);
+          if (low(S, s) > floorY() + 1) hi = k; else lo = k;
+        }
+        p['l' + s + '1s'] = s1 * lo; p['l' + s + '2s'] = s2 * lo;
+        S = skeleton(p, B, view);
+      }
+    }
     // horizontal anchor
     const Sa = skeleton(a.p, B, view);
     const xa = anchorX(Sa, a.anc), xc = anchorX(S, a.anc);
@@ -305,7 +361,9 @@
     // vertical: rest the lowest point on the floor (y = 0), then lift
     let dy = 0;
     if (view !== 'top') {
-      let m = -1e9; for (const bl of S.blobs) m = Math.max(m, bl[1] + bl[2]);
+      let m = -1e9;
+      if (C.anim.ground) for (const g of [].concat(C.anim.ground)) m = Math.max(m, contact(S, B, g)[1]); // e.g. keep the hands on the mat
+      else for (const bl of S.blobs) m = Math.max(m, bl[1] + bl[2]);
       dy = -m - p.lift;
     }
     return { p, S, dx, dy, dx0 };
@@ -438,15 +496,18 @@
         L('bandFar', 'none', { stroke: PALETTE.bandShade, 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
         L('nearArm', skin), L('sleeve', `url(#${this.id}top)`),
         L('band', 'none', { stroke: PALETTE.band, 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-      ] : [
-        L('farLeg', PALETTE.pantsFar), L('farShoe', PALETTE.shoe), L('farSole', PALETTE.sole, { opacity: .6 }),
-        L('nearLeg', PALETTE.pants), L('nearShoe', PALETTE.shoe), L('nearSole', PALETTE.sole, { opacity: .6 }),
-        L('tail', hair), L('torso', `url(#${this.id}pants)`), L('top', `url(#${this.id}top)`, { 'clip-path': `url(#${this.id}clip)` }),
-        L('neck', skin), L('hair', hair), L('face', skin), L('tie', PALETTE.tie),
+      ] : (() => {
+        // legsFront: knees come toward the camera (e.g. seated V), so draw legs over the torso
+        const legs = [L('farLeg', PALETTE.pantsFar), L('farShoe', PALETTE.shoe), L('farSole', PALETTE.sole, { opacity: .6 }),
+          L('nearLeg', PALETTE.pants), L('nearShoe', PALETTE.shoe), L('nearSole', PALETTE.sole, { opacity: .6 })];
+        const body = [L('tail', hair), L('torso', `url(#${this.id}pants)`), L('top', `url(#${this.id}top)`, { 'clip-path': `url(#${this.id}clip)` }),
+          L('neck', skin), L('hair', hair), L('face', skin), L('tie', PALETTE.tie)];
+        return a.legsFront ? body.concat(legs) : legs.concat(body);
+      })().concat([
         L('bandFar', 'none', { stroke: PALETTE.bandShade, 'stroke-width': 2.4, 'stroke-linecap': 'round' }),
         L('farArm', skin), L('nearArm', skin), L('sleeve', `url(#${this.id}top)`),
         L('band', 'none', { stroke: PALETTE.band, 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-      ];
+      ]);
       this.bodyG.replaceChildren(...order);
       this.B = B;
     }
@@ -555,6 +616,20 @@
           const r = R.kn + 1.6;
           bd += `M${pt(add(c, nrm, r))}L${pt(add(c, nrm, -r))}`;
         }
+      }
+      if (props.loopBoth) {
+        // one loop band around both thighs, just above the knees: a strap on each leg joined at the edges
+        const strap = s => {
+          const K = tr(S['k' + s]), Hp = tr(S['hip' + s]);
+          const c = [K[0] + (Hp[0] - K[0]) * .2, K[1] + (Hp[1] - K[1]) * .2];
+          const d = [Hp[0] - K[0], Hp[1] - K[1]], l = Math.hypot(d[0], d[1]) || 1, nrm = [-d[1] / l, d[0] / l];
+          return [add(c, nrm, R.kn + 1.4), add(c, nrm, -(R.kn + 1.4))];
+        };
+        const [a1, a2] = strap('N'), [b1, b2] = strap('F');
+        // order the far strap's ends so the outline doesn't cross itself
+        const swapB = Math.hypot(a1[0] - b1[0], a1[1] - b1[1]) > Math.hypot(a1[0] - b2[0], a1[1] - b2[1]);
+        const [c1, c2] = swapB ? [b2, b1] : [b1, b2];
+        bd += `M${pt(a2)}L${pt(a1)}L${pt(c1)}L${pt(c2)}Z`;
       }
       Ls.band.setAttribute('d', bd);
       Ls.bandFar.setAttribute('d', bdFar);

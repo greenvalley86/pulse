@@ -158,12 +158,17 @@
   };
   A.squat = { view: 'side', dur: 2.6, frames: [{}, squat(1, arms(88))] };
   A.gentleSquat = { view: 'side', dur: 3, frames: [X(HIPS), squat(.62, arms(70, 80))] };
+  // back leg crosses behind and drops; front knee bends (foreshortened in front view)
+  const curtsy = (back) => {
+    const b = back, f = b === 'N' ? 'F' : 'N', o = {};
+    o['l' + b + '1'] = -36; o['l' + b + '1s'] = .84; o['l' + b + '2s'] = .8;
+    o['l' + f + '1'] = 16; o['l' + f + '1s'] = .58; o['l' + f + '2'] = -8;
+    o.$fit = { p: 'l' + b + '2', lo: -80, hi: 30, a: 'toe' + b, b: 'foot' + f };
+    return o;
+  };
   A.curtsyLunge = {
     view: 'front', dur: 3, base: X(STANDF, HIPSF), frames: [
-      { $anc: 'aF' },
-      { lN1: -30, lN2: -22, lN1s: .86, lN2s: .78, lF1: 10, lF1s: .74, lF2: -3, $anc: 'aF', $fit: { p: 'lN2', lo: -60, hi: 10, a: 'toeN', b: 'footF' } },
-      { $anc: 'aN' },
-      { lF1: -30, lF2: -22, lF1s: .86, lF2s: .78, lN1: 10, lN1s: .74, lN2: -3, $anc: 'aN', $fit: { p: 'lF2', lo: -60, hi: 10, a: 'toeF', b: 'footN' } }
+      { $anc: 'aF' }, X(curtsy('N'), { $anc: 'aF' }), { $anc: 'aN' }, X(curtsy('F'), { $anc: 'aN' })
     ]
   };
   A.jumpingJacks = {
@@ -224,9 +229,10 @@
       arms(0, 0), arms(-64, 6)
     ], props: { band: [['fN', 'hN']] }
   };
+  // shoulders planted, feet stay flat on their spot (leg IK) while the hips rise
   A.gluteBridge = {
-    view: 'side', dur: 3.2, base: SUP, anchor: 'feet', frames: [
-      {}, { tor: -62, lN1: 118, lF1: 118, lN2: 8, lF2: 8, $fit: { p: 'tor', lo: -90, hi: -30, a: 'back', b: 'heelN' } }
+    view: 'side', dur: 3.2, base: SUP, anchor: 'sh', ground: ['heelN', 'head'], frames: [
+      { $fit: { p: 'lN2', lo: -10, hi: 70, a: 'heelN', b: 'back', link: { lF2: 0 } } }, { $prev: 1, tor: -60, head: -30, $ik: { legs: ['N', 'F'], rel: 'sh' } }
     ], props: { loop: ['kN'] }
   };
   A.shoulderPress = {
@@ -243,9 +249,10 @@
       arms(46, 116, { tor: 140, lN1: -40, lN2: -40, lF1: -40, lF2: -40, $fit: { p: 'tor', lo: 110, hi: 178, a: 'hNx', x: 96, link: legs(-180) } })
     ], props: { wall: 96 }
   };
+  // arms use -180 (= straight up) so the reaching arm travels back over the head, not through the body
   A.deadBug = {
-    view: 'side', dur: 3.4, anchor: 'hip', base: X(arms(180), legs(180, 92), { tor: -90, fN: 150, fF: 150 }), frames: [
-      {}, { aN1: -98, aN2: -98, lF1: 98, lF2: 98, fF: 160 }, {}, { aF1: -98, aF2: -98, lN1: 98, lN2: 98, fN: 160 }
+    view: 'side', dur: 3.6, anchor: 'hip', base: X(arms(-180), legs(180, 92), { tor: -90, fN: 150, fF: 150 }), frames: [
+      {}, { aN1: -100, aN2: -100, lF1: 100, lF2: 100, fF: 165 }, {}, { aF1: -100, aF2: -100, lN1: 100, lN2: 100, fN: 165 }
     ]
   };
 
@@ -258,17 +265,18 @@
       {}, { lN1: 128, lN2: 38, fN: 95 }, {}, { lF1: 128, lF2: 38, fF: 95 }
     ]
   };
+  // knee-to-chest thigh written as 202 (= -158) so legs switch over the top, not through the mat
   A.singleLegStretch = {
     view: 'side', dur: 2.8, anchor: 'hip', base: X(SUP, { tor: -114, head: -8 }), frames: [
-      { lN1: -158, lN2: 96, fN: 140, lF1: 126, lF2: 126, fF: 160, aN1: 150, aN2: 112, aF1: 150, aF2: 118 },
-      { lF1: -158, lF2: 96, fF: 140, lN1: 126, lN2: 126, fN: 160, aN1: 150, aN2: 118, aF1: 150, aF2: 112 }
+      { lN1: 202, lN2: 96, fN: 140, lF1: 130, lF2: 130, fF: 160, aN1: 150, aN2: 106, aF1: 150, aF2: 112 },
+      { lF1: 202, lF2: 96, fF: 140, lN1: 130, lN2: 130, fN: 160, aN1: 150, aN2: 112, aF1: 150, aF2: 106 }
     ]
   };
   A.sideLyingLegLift = { view: 'front', dur: 3, anchor: 'hip', base: SIDELY, frames: [{}, { lN1: 40, lN2: 40 }] };
   A.clamshell = {
     view: 'front', dur: 3, anchor: 'hip',
     base: X(SIDELY, { lN1: -9, lN2: -2, lN1s: .66, lN2s: .66, lF1: 0, lF2: 0, lF1s: .66, lF2s: .66 }),
-    frames: [{}, { lN1: 34, lN2: -40, lN2s: .7 }], props: { loop: ['kN', 'kF'] }
+    frames: [{}, { lN1: 34, lN2: -40, lN2s: .7 }], props: { loopBoth: true }
   };
   A.birdDog = {
     view: 'side', dur: 4, base: QUAD, anchor: 'knees', frames: [
@@ -291,9 +299,11 @@
     view: 'side', dur: 3.2, frames: [arms(2, 2), arms(-2, -2, X(legs(18, 4), { tor: 98, head: -16 }))],
     props: { band: [['fN', 'hN']] }
   };
+  // straight push forward at chest height (elbows start beside the ribs, foreshortened)
   A.bandChestPress = {
-    view: 'side', dur: 2.8, frames: [arms(-74, 88), arms(88, 90)],
-    props: { band: [['hN', 'back']] }
+    view: 'side', dur: 2.8, frames: [
+      arms(94, 92, { aN1s: .12, aF1s: .12, aN2s: .62, aF2s: .62 }), arms(92, 92)
+    ], props: { band: [['hN', 'back']] }
   };
   A.lateralBandWalk = {
     view: 'front', dur: 3.2, anchor: 'none', base: X(STANDF, CLASPF, { lN1s: .92, lF1s: .92, tor: 180 }), frames: [
@@ -324,11 +334,15 @@
       { curve: -.55, head: -26, $fit: quadFit() }, { curve: .95, head: 42, $fit: quadFit() }
     ]
   };
+  // shoulders stay planted; leg IK keeps the feet on their spot as the spine peels up
+  const legIK = { legs: ['N', 'F'], rel: 'sh' };
   A.shoulderBridge = {
-    view: 'side', dur: 5, base: SUP, anchor: 'feet', frames: [
-      { $w: 1 },
-      { tor: -76, curve: .25, lN1: 128, lF1: 128, lN2: 14, lF2: 14, $fit: { p: 'tor', lo: -90, hi: -40, a: 'back', b: 'heelN' }, $w: 1 },
-      { tor: -60, lN1: 116, lF1: 116, lN2: 7, lF2: 7, $fit: { p: 'tor', lo: -90, hi: -30, a: 'back', b: 'heelN' }, $w: 1.4 }
+    view: 'side', dur: 5.5, base: SUP, anchor: 'sh', ground: ['heelN', 'head'], frames: [
+      { $fit: { p: 'lN2', lo: -10, hi: 70, a: 'heelN', b: 'back', link: { lF2: 0 } }, $w: 1.1 },
+      { tor: -76, head: -14, curve: .15, $ik: legIK, $w: .9 },
+      { tor: -58, head: -32, $ik: legIK, $w: .8 },
+      { tor: -58, head: -32, ts: 1.01, $ik: legIK, $w: .9 },
+      { tor: -76, head: -14, curve: .15, $ik: legIK, $w: .9 }
     ]
   };
   A.legCircles = {
@@ -336,9 +350,10 @@
       { lN1: 24, lN2: 24 }, { lN1: 32, lN2: 32, lN1s: .93, lN2s: .93 }, { lN1: 24, lN2: 24, lN1s: .86, lN2s: .86 }, { lN1: 16, lN2: 16, lN1s: .93, lN2s: .93 }
     ]
   };
+  // shin written as -184 (= 176) so it swings back and up, not forward through the floor
   A.donkeyKick = {
     view: 'side', dur: 3, base: QUAD, anchor: 'hands', frames: [
-      { $fit: quadFit() }, { lN1: -108, lN2: 176, fN: -92, $fit: quadFit('hN', 'kF') }
+      { $fit: quadFit() }, { lN1: -100, lN2: -184, fN: -92, $fit: quadFit('hN', 'kF') }
     ]
   };
   A.fireHydrant = {
@@ -351,20 +366,24 @@
       {}, { sw: .7, aN1: 28, aN2: 12, aF1: -36, aF2: -18, tilt: -3 }, {}, { sw: .7, aF1: 28, aF2: 12, aN1: -36, aN2: -18, tilt: 3 }
     ]
   };
+  // reclined figure-four: lying on the back, far knee drawn in, near ankle crossed over it, hands pulling the far thigh
+  const FIG4 = {
+    tor: -90, head: -6, lF1: 208, lF2: 100, fF: 150, lN1: 172, lN1s: .45, lN2: 236, lN2s: .85, fN: 250,
+    aN1: 172, aN2: 124, aF1: 170, aF2: 118
+  };
   A.figureFour = {
-    view: 'side', dur: 5, anchor: 'hip', base: X(SUP, { head: -6 }), frames: [
-      { lF1: -176, lF2: 98, lN1: 140, lN1s: .82, lN2: 92, lN2s: .5, aN1: 170, aN2: 118, aF1: 170, aF2: 118 },
-      { lF1: -168, lF2: 100, lN1: 146, lN1s: .82, lN2: 94, lN2s: .5, aN1: 166, aN2: 122, aF1: 166, aF2: 122, ts: 1.02 }
-    ]
+    view: 'side', dur: 5, anchor: 'hip', frames: [X(FIG4), X(FIG4, { lF1: 218, lF2: 106, lN1: 178, lN2: 242, fN: 256, aN1: 180, aN2: 132, aF1: 178, aF2: 126, head: -10 })]
   };
 
   // ======================================================================
   // HIIT
   // ======================================================================
+  // driving knee tucks under the chest with the foot clear of the mat, so the body stays level
+  // body pinned to the hands; the shin folds up as each knee passes under the hips
   A.mountainClimbers = {
-    view: 'side', dur: .62, base: PLANK, anchor: 'hands', frames: [
-      { lN1: 44, lN2: -62, fN: 20, $fit: plankFit('toeF', 'F'), $ease: 'sine' },
-      { lF1: 44, lF2: -62, fF: 20, $fit: plankFit('toeN', 'N'), $ease: 'sine' }
+    view: 'side', dur: .9, base: PLANK, anchor: 'hands', ground: 'hN', clearFloor: true, frames: [
+      { lN1: 86, lN2: -78, fN: -60, $fit: plankFit('toeF', 'F'), $ease: 'sine' },
+      { lF1: 86, lF2: -78, fF: -60, $fit: plankFit('toeN', 'N'), $ease: 'sine' }
     ]
   };
   const sqF = (k, s, extra) => X(CLASPF, { lN1: k, lF1: k, lN1s: s, lF1s: s, lN2: -3, lF2: -3 }, extra);
@@ -373,10 +392,15 @@
       sqF(6, .64), X(CLASPF, legs(9, 8), { lift: 12 }), sqF(40, .86, { lN2: 4, lF2: 4 }), X(CLASPF, legs(9, 8), { lift: 12 })
     ]
   };
+  // land wide and low, swing the arms, arc high across the mat, land low on the other side
+  const landF = (hx, lean) => ({ hx, tilt: lean, lN1: 24, lF1: 24, lN1s: .6, lF1s: .6, lN2: -10, lF2: -10, aN1: 22, aN2: 50, aF1: 22, aF2: 50 });
+  const airF = (lean) => ({ hx: 0, lift: 34, tilt: lean, lN1: 10, lF1: 10, lN1s: .72, lF1s: .72, lN2: -6, lF2: -6, aN1: 140, aN2: 150, aF1: 140, aF2: 150 });
   A.lateralJumps = {
-    view: 'front', dur: 1.3, anchor: 'none', base: STANDF, frames: [
-      sqF(8, .72, { hx: -28, tilt: 6, aN1: 20, aN2: 30, aF1: 40, aF2: 50 }), X(legs(6), { hx: 0, lift: 16, aN1: 60, aF1: 60 }),
-      sqF(8, .72, { hx: 28, tilt: -6, aN1: 40, aN2: 50, aF1: 20, aF2: 30 }), X(legs(6), { hx: 0, lift: 16, aN1: 60, aF1: 60 })
+    view: 'front', dur: 1.7, anchor: 'none', base: STANDF, frames: [
+      X(landF(-48, 6), { $w: .35 }), X(landF(-48, 6), { lN1s: .5, lF1s: .5, aN1: 10, aF1: 10, $w: .4 }),
+      X(airF(-4), { hx: -16, lift: 28, $w: .3 }), X(airF(-4), { hx: 16, lift: 28, $w: .3, $ease: 'sine' }),
+      X(landF(48, -6), { $w: .35 }), X(landF(48, -6), { lN1s: .5, lF1s: .5, aN1: 10, aF1: 10, $w: .4 }),
+      X(airF(4), { hx: 16, lift: 28, $w: .3 }), X(airF(4), { hx: -16, lift: 28, $w: .3, $ease: 'sine' })
     ]
   };
   const crouchHands = (extra) => X(arms(4, 2), { tor: 118, lN1: 98, lN2: -36, lF1: 98, lF2: -36, $fit: { p: 'tor', lo: 70, hi: 170, a: 'hN', b: 'heelN' } }, extra);
@@ -403,24 +427,28 @@
       sqF(10, .7, { hx: 0 }), sqF(30, .8, { hx: -14 }), arms(160, 170, X(legs(12, 10), { hx: -14, lift: 20 })), sqF(30, .8, { hx: -14 })
     ]
   };
-  A.spiderPushup = {
-    view: 'side', dur: 2.6, base: PLANK, anchor: 'hands', frames: [
+  const spider = s => {
+    const o = s === 'N' ? 'F' : 'N';
+    return [
       { $fit: plankFit() },
-      arms(-38, 34, { lN1: 62, lN2: -58, fN: 10, $fit: plankFit('toeF', 'F') }),
-      { $fit: plankFit() },
-      arms(-38, 34, { lF1: 62, lF2: -58, fF: 10, $fit: plankFit('toeN', 'N') })
-    ]
+      // knee swings out to the side on the way in (foreshortened), so it never dips through the mat
+      { $prev: 1, aN1: -20, aN2: 16, aF1: -20, aF2: 16, ['l' + s + '1']: 30, ['l' + s + '1s']: .5, ['l' + s + '2']: -110, ['l' + s + '2s']: .75, ['f' + s]: -100, $w: .5 },
+      arms(-40, 34, { ['l' + s + '1']: 76, ['l' + s + '2']: -86, ['f' + s]: -80, $fit: plankFit('toe' + o, o) }),
+      { $prev: 1, aN1: -20, aN2: 16, aF1: -20, aF2: 16, ['l' + s + '1']: 30, ['l' + s + '1s']: .5, ['l' + s + '2']: -110, ['l' + s + '2s']: .75, $w: .5 }
+    ];
   };
+  A.spiderPushup = { view: 'side', dur: 3.4, base: PLANK, anchor: 'hands', ground: 'hN', clearFloor: true, frames: [...spider('N'), ...spider('F')] };
+  // overhead arms written as 268 (= -92) so they sweep up and over to the raised leg
   A.jackknife = {
-    view: 'side', dur: 2, anchor: 'hip', base: X(SUPX, arms(-92, -92)), frames: [
+    view: 'side', dur: 2.2, anchor: 'hip', base: X(SUPX, arms(268, 268)), frames: [
       {}, { tor: -136, aN1: 156, aN2: 150, aF1: 152, aF2: 146, lN1: 172, lN2: 172, fN: 100, lF1: 96, lF2: 96 },
       {}, { tor: -136, aN1: 152, aN2: 146, aF1: 156, aF2: 150, lF1: 172, lF2: 172, fF: 100, lN1: 96, lN2: 96 }
     ]
   };
   A.getUps = {
-    view: 'side', dur: 2, anchor: 'hip', base: X(SUPX, arms(-92, -92)), frames: [
-      {}, { tor: -142, aN1: 150, aN2: 140, aF1: 95, aF2: 90, lN1: 170, lN2: 170, fN: 100 },
-      {}, { tor: -142, aF1: 150, aF2: 140, aN1: 95, aN2: 90, lF1: 170, lF2: 170, fF: 100 }
+    view: 'side', dur: 2.2, anchor: 'hip', base: X(SUPX, arms(268, 268)), frames: [
+      {}, { tor: -142, aN1: 150, aN2: 140, aF1: 118, aF2: 110, lN1: 170, lN2: 170, fN: 100 },
+      {}, { tor: -142, aF1: 150, aF2: 140, aN1: 118, aN2: 110, lF1: 170, lF2: 170, fF: 100 }
     ]
   };
   A.broadJump = {
@@ -435,12 +463,17 @@
       { hx: -30, face: 1 }
     ]
   };
+  // seated torso written as 198 (= -162) so she sits back rather than flipping forward
+  // front view so both claps read: sit, lift the feet and clap the soles; stand, clap overhead
+  const clapUp = (open) => X(STANDF, { aN1: open ? 158 : 172, aN2: open ? 170 : 192, aF1: open ? 158 : 172, aF2: open ? 170 : 192 });
+  const SITF = { tor: 180, ts: .92, aN1: 34, aN2: 18, aF1: 34, aF2: 18, lN1: 112, lN1s: .62, lF1: 112, lF1s: .62, lN2s: .75, lF2s: .75 };
+  const feetClap = (open) => X(SITF, { lN2: open ? -88 : -112, lF2: open ? -88 : -112 });
   A.roundOfApplause = {
-    view: 'side', dur: 3.2, anchor: 'hip', frames: [
-      arms(172, 178, { lift: 8, fN: 50, fF: 50, $w: .7 }),
-      squat(1.2, arms(80, 90, { $w: .8 })),
-      { tor: -162, head: 8, lN1: 128, lN2: 120, lF1: 128, lF2: 120, fN: 150, fF: 150, aN1: 112, aN2: 118, aF1: 112, aF2: 118, $w: .8 },
-      squat(1.2, arms(80, 90, { $w: .7 }))
+    view: 'front', dur: 4, anchor: 'hip', frames: [
+      X(clapUp(true), { $w: .3 }), X(clapUp(false), { $w: .3 }), X(clapUp(true), { $w: .3 }), X(clapUp(false), { $w: .5 }),
+      sqF(44, .78, { aN1: 70, aN2: 60, aF1: 70, aF2: 60, $w: .5 }),
+      X(feetClap(true), { $w: .3 }), X(feetClap(false), { $w: .3 }), X(feetClap(true), { $w: .3 }), X(feetClap(false), { $w: .5 }),
+      sqF(44, .78, { aN1: 70, aN2: 60, aF1: 70, aF2: 60, $w: .5 })
     ]
   };
   A.fastFeet = {
@@ -497,13 +530,17 @@
       { $fit: plankFit() }, arms(-38, 32, { $fit: plankFit() })
     ]
   };
+  // seated V seen from the front: knees toward the camera (drawn over the torso), hands sweep side to side
+  // hands clasped together, swept to one hip then the other as the chest turns (far hand solved onto the near hand)
+  const twist = (d) => {
+    const L = d > 0 ? 'N' : 'F', O = d > 0 ? 'F' : 'N';
+    return { tilt: -9 * d, sw: .74, ['a' + L + '1']: 46, ['a' + L + '2']: -22, ['a' + O + '1s']: .95,
+      $fit: [{ p: 'a' + O + '2', lo: -150, hi: 10, a: 'h' + O, b: 'h' + L }, { p: 'a' + O + '1', lo: -80, hi: 10, a: 'h' + O, b: 'h' + L, dx: 0 }] };
+  };
   A.russianTwist = {
-    view: 'front', dur: 2, anchor: 'hip',
-    base: { tor: 180, ts: .9, lN1: 168, lN1s: .45, lN2: 10, lN2s: .8, lF1: 168, lF1s: .45, lF2: 10, lF2s: .8 },
-    frames: [
-      { tilt: -8, sw: .82, aN1: 58, aN2: 40, aF1: -18, aF2: -62 },
-      { tilt: 8, sw: .82, aF1: 58, aF2: 40, aN1: -18, aN2: -62 }
-    ]
+    view: 'front', dur: 2.2, anchor: 'hip', legsFront: true,
+    base: { tor: 180, ts: .86, lN1: 172, lN1s: .42, lN2: 4, lN2s: .62, lF1: 172, lF1s: .42, lF2: 4, lF2s: .62 },
+    frames: [twist(1), twist(-1)]
   };
   A.ozSquat = {
     view: 'front', dur: 1.4, base: STANDF, frames: [
@@ -512,10 +549,7 @@
   };
   A.powerCurtsy = {
     view: 'front', dur: 2.6, base: X(STANDF, HIPSF), frames: [
-      { lN1: -30, lN2: -22, lN1s: .86, lN2s: .78, lF1: 10, lF1s: .74, lF2: -3, $fit: { p: 'lN2', lo: -60, hi: 10, a: 'toeN', b: 'footF' } },
-      arms(150, 166, X(legs(4, 3), { lift: 18 })),
-      { lF1: -30, lF2: -22, lF1s: .86, lF2s: .78, lN1: 10, lN1s: .74, lN2: -3, $fit: { p: 'lF2', lo: -60, hi: 10, a: 'toeF', b: 'footN' } },
-      arms(150, 166, X(legs(4, 3), { lift: 18 }))
+      curtsy('N'), arms(150, 166, X(legs(4, 3), { lift: 18 })), curtsy('F'), arms(150, 166, X(legs(4, 3), { lift: 18 }))
     ]
   };
   A.highKicksJump = {
@@ -534,12 +568,19 @@
       arms(170, 176, { lift: 20, fN: 40, fF: 40, $w: .5 })
     ]
   };
+  // pike: hips lift while hands and toes stay put (two coupled fits)
+  const pikeFit = [
+    { p: 'lN1', lo: -80, hi: 20, a: 'toeN', b: 'hN', link: { lN2: 0, lF1: 0, lF2: 0 } },
+    { p: 'tor', lo: 30, hi: 100, a: 'toeN', x: 'f0', rel: 'hands' }
+  ];
   A.plankPikeKnee = {
-    view: 'side', dur: 3, base: PLANK, anchor: 'hands', frames: [
+    view: 'side', dur: 3.4, base: PLANK, anchor: 'hands', ground: 'hN', clearFloor: true, frames: [
       { $fit: plankFit() },
-      arms(48, 48, { tor: 48, fN: 40, fF: 40, $fit: { p: 'lN1', lo: -80, hi: 20, a: 'toeN', b: 'hN', link: { lN2: 0, lF1: 0, lF2: 0 } } }),
+      arms(48, 48, { tor: 52, fN: 40, fF: 40, $fit: pikeFit }),
       { $fit: plankFit() },
-      { lN1: 72, lN2: -40, fN: 10, $fit: plankFit('toeF', 'F') }
+      { $prev: 1, lN1: 30, lN1s: .5, lN2: -110, lN2s: .75, fN: -100, $w: .5 },
+      { lN1: 84, lN2: -66, fN: -60, $fit: plankFit('toeF', 'F') },
+      { $prev: 1, lN1: 30, lN1s: .5, lN2: -110, lN2s: .75, fN: -100, $w: .5 }
     ]
   };
   A.buttKickDrop = {
@@ -558,21 +599,30 @@
       X(HIPS, { lift: 16, lF1: 20, lF2: -20, lN1: 10, lN2: -30 })
     ]
   };
-  const crabFit = (heel) => ({ p: 'tor', lo: -178, hi: -110, a: 'hN', b: heel || 'heelF' });
+  // floor dips: hips low, chest lifted, knees bent; IK keeps planted feet in place
+  const DIP = { tor: -126, head: -40, aN1: -14, aN2: -14, aF1: -14, aF2: -14, lN1: 105, lN2: 14, lF1: 105, lF2: 14 };
+  const dipDown = { aN1: -64, aN2: 4, aF1: -64, aF2: 4, tor: -120, $ik: { legs: ['N', 'F'], rel: 'hands' } };
   A.tricepDipKick = {
-    view: 'side', dur: 2.6, anchor: 'hands', base: { tor: -150, head: 14, aN1: -12, aN2: -12, aF1: -12, aF2: -12, lN1: 84, lN2: 2, lF1: 84, lF2: 2 }, frames: [
-      { aN1: -52, aN2: 2, aF1: -52, aF2: 2, $fit: crabFit() },
-      { lN1: 98, lN2: 104, fN: 150, $fit: crabFit('heelF') },
-      { aN1: -52, aN2: 2, aF1: -52, aF2: 2, $fit: crabFit() },
-      { lF1: 98, lF2: 104, fF: 150, $fit: crabFit('heelN') }
+    view: 'side', dur: 3, anchor: 'hands', base: DIP, frames: [
+      { $fit: { p: 'tor', lo: -178, hi: -95, a: 'hN', b: 'heelN' }, $w: .4 },
+      X(dipDown),
+      { lN1: 100, lN2: 100, fN: 160, $ik: { legs: ['F'], rel: 'hands' } },
+      X(dipDown),
+      { lF1: 100, lF2: 100, fF: 160, $ik: { legs: ['N'], rel: 'hands' } }
     ]
   };
+  // forearms -> one hand -> both hands -> push up, then back down leading with the other arm
+  const FORE = { aN1: 0, aN2: 90, aF1: 0, aF2: 90 };
+  const LOW = s => ({ ['a' + s + '1']: -60, ['a' + s + '2']: 50 });
+  const pf = c => ({ p: 'tor', lo: 85, hi: 135, a: c, b: 'toeN', link: legs(-180) });
   A.upDownPlank = {
-    view: 'side', dur: 3.2, base: PLANK, anchor: 'feet', frames: [
-      arms(0, 90, { $fit: { p: 'tor', lo: 85, hi: 130, a: 'eN', b: 'toeN', link: legs(-180) } }),
-      { aN1: 0, aN2: 0, aF1: 0, aF2: 90, $fit: { p: 'tor', lo: 85, hi: 130, a: 'hN', b: 'toeN', link: legs(-180) } },
-      { $fit: plankFit() },
-      { aN1: 0, aN2: 90, aF1: 0, aF2: 0, $fit: { p: 'tor', lo: 85, hi: 130, a: 'hF', b: 'toeN', link: legs(-180) } }
+    view: 'side', dur: 4.2, base: PLANK, anchor: 'feet', frames: [
+      X(FORE, { $fit: pf('eN') }),
+      X(FORE, LOW('N'), { $fit: pf('hN') }),
+      X(LOW('N'), LOW('F'), { $fit: pf('hN') }),
+      X(arms(0, 0), { $fit: pf('hN'), $w: 1.2 }),
+      X(LOW('N'), LOW('F'), { $fit: pf('hN') }),
+      X(FORE, LOW('F'), { $fit: pf('hF') })
     ]
   };
   A.kickSquat = {

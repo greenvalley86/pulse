@@ -19,6 +19,7 @@
   button { font: inherit; padding: 6px 12px; border-radius: 99px; border: 1px solid #d9c3cf; background: #fff; }
   button.on { background: #EC3898; color: #fff; border-color: #EC3898; }
   body.frames .card { grid-column: span 2; }
+  body.frames.wide .grid { grid-template-columns: 1fr; }
 </style>
 </head>
 <body>
@@ -37,7 +38,7 @@
   let frames = params.get('frames') === '1';
   const only = params.get('only');
   function render() {
-    document.body.classList.toggle('frames', frames);
+    document.body.classList.toggle('frames', frames); document.body.classList.toggle('wide', !!params.get('samples'));
     document.getElementById('female').classList.toggle('on', body === 'female');
     document.getElementById('male').classList.toggle('on', body === 'male');
     const grid = document.getElementById('grid'); grid.innerHTML = '';
@@ -50,11 +51,12 @@
       card.innerHTML = `<div class="name">${id} <small>(${anim.view || 'side'})</small></div>`;
       if (frames) {
         const row = document.createElement('div'); row.className = 'row';
-        const n = anim.frames.length;
+        const samples = +params.get('samples') || 0;
+        const n = samples || anim.frames.length;
         for (let i = 0; i < n; i++) {
           const d = document.createElement('div'); d.className = 'fig'; row.appendChild(d);
           const f = new PulseFigure.Figure(d, { body, static: true });
-          f.play(Object.assign({}, anim, { thumb: (() => { const C = PulseFigure.compile(anim, body); let s = 0; for (let k = 0; k < i; k++) s += C.frames[k].w; return s / C.total; })() }));
+          f.play(Object.assign({}, anim, { thumb: samples ? i / samples : (() => { const C = PulseFigure.compile(anim, body); let s = 0; for (let k = 0; k < i; k++) s += C.frames[k].w; return s / C.total; })() }));
         }
         card.appendChild(row);
       } else {
