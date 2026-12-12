@@ -1,6 +1,6 @@
 /* PULSE service worker: caches the whole app so it runs offline.
    Bump VERSION whenever you change any file, so phones pick up the update. */
-const VERSION = 'pulse-v3';
+const VERSION = 'pulse-v4';
 const ASSETS = [
   './',
   'index.html',
@@ -18,7 +18,8 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache so a new version never stores stale files
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

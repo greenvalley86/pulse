@@ -86,4 +86,4 @@ Open that link in **Safari** → **Share** → **Add to Home Screen**. Launch it
 1. Make your changes.
 2. In `sw.js`, bump `VERSION` (for example `pulse-v1` → `pulse-v2`) so phones download the new files.
 3. Run `git add -A && git commit -m "…" && git push`.
-4. On the phone, close and reopen the app (sometimes twice) to load the new version.
+4. On the phone, open the app while online. It checks for updates each time it comes to the front and reloads itself once the new version is downloaded (never mid-workout). Settings shows the version number at the bottom.

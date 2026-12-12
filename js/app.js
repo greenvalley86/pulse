@@ -407,7 +407,7 @@
       </div>
       <p class="group-foot">Your progress lives on this phone. Export saves a small file you can keep in Files, iCloud Drive or Google Drive. Import it on a new phone to pick up where you left off.</p>
       <div class="group glass"><button class="cell press" data-reset style="width:100%;color:var(--magenta);font-weight:600">Reset workout history</button></div>
-      <p class="group-foot">PULSE works offline once it's installed. In Safari, tap Share → Add to Home Screen.</p>
+      <p class="group-foot">PULSE works offline once it's installed. In Safari, tap Share → Add to Home Screen.<br><span data-version></span></p>
     </div>${tabbar('settings')}`;
   }
 
@@ -434,8 +434,10 @@
   }
 
   // ---------------------------------------------------------------- router
+  let pendingReload = null; // a new version is ready; applied when no workout is running
   function route() {
     if (player) return;
+    if (pendingReload) { pendingReload(); return; }
     const h = location.hash.replace(/^#\/?/, '') || 'today';
     const [name, arg] = h.split('/');
     let html;
@@ -446,6 +448,8 @@
     else html = viewToday();
     app.innerHTML = html;
     mountFigures(app);
+    const ver = $('[data-version]', app);
+    if (ver && window.caches) caches.keys().then(k => { const v = k.find(x => /^pulse-v/.test(x)); if (v) ver.textContent = 'Version ' + v.replace('pulse-v', ''); }).catch(() => {});
     $$('[data-figbody]', app).forEach(el => new Figure(el, { body: el.dataset.figbody, aspect: 1.3 }).play(PulseAnims.squat));
     window.scrollTo(0, 0);
   }
@@ -720,7 +724,20 @@
   // Preview hook for screenshots/mockups: ?demo=strengthA&step=12 opens the player paused on a step
   const qp = new URLSearchParams(location.search);
   if (qp.get('demo') && D.WORKOUTS[qp.get('demo')]) { startWorkout(qp.get('demo')); pause(); goTo(+qp.get('step') || 0); }
+  // Updates: check whenever the app comes to the front; when a new version takes over, reload once
+  // (deferred until any running workout is closed).
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    const hadController = !!navigator.serviceWorker.controller;
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      const check = () => reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+      setInterval(check, 30 * 60 * 1000);
+    }).catch(() => {}));
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return; // first install: nothing to refresh
+      const go = () => { reloading = true; location.reload(); };
+      if (player) pendingReload = go; else go();
+    });
   }
 })();
