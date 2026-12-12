@@ -1,0 +1,87 @@
+# PULSE
+
+A weekly home-workout web app for iPhone: HIIT, strength and Pilates sessions, about 25–30 minutes each. All you need is a resistance band and an exercise mat. It installs to the Home Screen as a PWA and works offline.
+
+| Day | Workout |
+| --- | --- |
+| Monday | Rest |
+| Tuesday | HIIT Mix |
+| Wednesday | Strength A |
+| Thursday | Pilates A |
+| Friday | HIIT Mix |
+| Saturday | Strength B |
+| Sunday | Pilates B |
+
+## Project layout
+
+```
+index.html            app shell
+css/app.css           Liquid Glass–style UI (light + dark mode)
+js/data.js            the workout plan: exercises, reps, timings, cues  ← edit me
+js/poses.js           keyframe animations for every exercise
+js/figure.js          the figure rig/renderer (woman + man)
+js/app.js             screens, timer, sounds, voice cues
+sw.js                 offline cache (bump VERSION after every change)
+manifest.webmanifest  PWA install info
+gallery.html          dev page: review every figure animation and keyframe
+icons/                app icons generated from Art Assets/
+```
+
+## Preview on your Mac
+
+Double-click `index.html` (or run `open index.html`). Everything except offline caching works from a local file.
+
+- `gallery.html` shows every animation. Press **Show keyframes** to see the poses.
+- `index.html?demo=hiit&step=10` opens the workout player paused on a step, which is handy for mockups.
+
+## How the figures work
+
+There are no image files. Each exercise is a short list of **keyframe poses** in `js/poses.js`, made of joint angles for the torso, arms and legs. `js/figure.js` turns these into a shaped, shaded body and animates between the poses. It also:
+
+- rests the lowest point of the body on the mat automatically,
+- keeps planted hands and feet from sliding (`$anc`),
+- solves contacts such as "hands and toes both on the floor" (`$fit`).
+
+To tweak a movement, open `gallery.html`, find the exercise, adjust its angles in `poses.js`, and refresh.
+
+---
+
+## GitHub guide (first time)
+
+### One-time setup
+
+1. **Install the GitHub CLI.** Download the macOS installer (`.pkg`) from <https://cli.github.com> and double-click it.
+2. **Log in.** In Terminal (or in Claude Code, type `! gh auth login`), answer:
+   GitHub.com → HTTPS → *Yes* (authenticate Git) → *Login with a web browser*. Copy the code, press Enter, and approve in the browser.
+3. **Connect Git to your login:** `gh auth setup-git`
+
+### Everyday commands
+
+| What | Command |
+| --- | --- |
+| See what changed | `git status` |
+| See the exact changes | `git diff` |
+| Stage everything for a commit | `git add -A` |
+| Save a snapshot (commit) | `git commit -m "Describe the change"` |
+| Upload commits to GitHub | `git push` |
+| Download changes from GitHub | `git pull` |
+| History | `git log --oneline` |
+| Undo uncommitted edits to a file | `git restore path/to/file` |
+
+**Commit** = a saved snapshot on your Mac. **Push** = send your snapshots to GitHub. Nothing appears on the website until you push.
+
+### Turn on GitHub Pages (once)
+
+On GitHub, open the repo → **Settings → Pages** → *Source: Deploy from a branch* → Branch **main**, folder **/ (root)** → **Save**.
+About a minute later the app is live at **https://greenvalley86.github.io/pulse/**.
+
+### Install on your iPhone
+
+Open that link in **Safari** → **Share** → **Add to Home Screen**. Launch it once while online so it caches for offline use.
+
+### Shipping an update
+
+1. Make your changes.
+2. In `sw.js`, bump `VERSION` (for example `pulse-v1` → `pulse-v2`) so phones download the new files.
+3. Run `git add -A && git commit -m "…" && git push`.
+4. On the phone, close and reopen the app (sometimes twice) to load the new version.

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PULSE Figure Gallery</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font: 13px -apple-system, system-ui, sans-serif; background: #F4ECF0; color: #2A1420; }
+  header { padding: 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0 12px 0 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; padding: 0 16px 24px; }
+  .card { background: #fff; border-radius: 16px; padding: 8px; box-shadow: 0 2px 10px rgba(80, 20, 50, .08); }
+  .card .fig { aspect-ratio: 1.2; }
+  .card .row { display: flex; gap: 4px; }
+  .card .row .fig { flex: 1; }
+  .name { font-weight: 600; padding: 4px 4px 0; }
+  .figure-svg { width: 100%; height: 100%; display: block; }
+  button { font: inherit; padding: 6px 12px; border-radius: 99px; border: 1px solid #d9c3cf; background: #fff; }
+  button.on { background: #EC3898; color: #fff; border-color: #EC3898; }
+  body.frames .card { grid-column: span 2; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Figure gallery</h1>
+  <button id="female" class="on">Woman</button><button id="male">Man</button>
+  <button id="mode">Show keyframes</button>
+  <input id="filter" placeholder="filter…">
+</header>
+<div class="grid" id="grid"></div>
+<script src="js/figure.js"></script>
+<script src="js/poses.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  let body = params.get('body') || 'female';
+  let frames = params.get('frames') === '1';
+  const only = params.get('only');
+  function render() {
+    document.body.classList.toggle('frames', frames);
+    document.getElementById('female').classList.toggle('on', body === 'female');
+    document.getElementById('male').classList.toggle('on', body === 'male');
+    const grid = document.getElementById('grid'); grid.innerHTML = '';
+    const q = document.getElementById('filter').value.toLowerCase();
+    for (const [id, anim] of Object.entries(PulseAnims)) {
+      if (only && !only.split(',').includes(id)) continue;
+      if (q && !id.toLowerCase().includes(q)) continue;
+      anim.id = id;
+      const card = document.createElement('div'); card.className = 'card';
+      card.innerHTML = `<div class="name">${id} <small>(${anim.view || 'side'})</small></div>`;
+      if (frames) {
+        const row = document.createElement('div'); row.className = 'row';
+        const n = anim.frames.length;
+        for (let i = 0; i < n; i++) {
+          const d = document.createElement('div'); d.className = 'fig'; row.appendChild(d);
+          const f = new PulseFigure.Figure(d, { body, static: true });
+          f.play(Object.assign({}, anim, { thumb: (() => { const C = PulseFigure.compile(anim, body); let s = 0; for (let k = 0; k < i; k++) s += C.frames[k].w; return s / C.total; })() }));
+        }
+        card.appendChild(row);
+      } else {
+        const d = document.createElement('div'); d.className = 'fig'; card.appendChild(d);
+        new PulseFigure.Figure(d, { body }).play(anim);
+      }
+      grid.appendChild(card);
+    }
+  }
+  document.getElementById('female').onclick = () => { body = 'female'; render(); };
+  document.getElementById('male').onclick = () => { body = 'male'; render(); };
+  document.getElementById('mode').onclick = () => { frames = !frames; render(); };
+  document.getElementById('filter').oninput = render;
+  render();
+</script>
+</body>
+</html>

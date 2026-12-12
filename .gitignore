@@ -1,0 +1,9 @@
+# Planning document — keep local only
+PULSE-initial-prompt.rtf
+*.rtf
+
+# macOS
+.DS_Store
+
+# Local tooling
+.claude/settings.local.json
