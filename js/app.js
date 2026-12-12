@@ -9,7 +9,8 @@
   const DEFAULTS = { body: 'female', sound: true, voice: true, rest: 40 };
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
   const saved = load();
-  const state = { settings: Object.assign({}, DEFAULTS, saved.settings || {}), history: saved.history || {} };
+  // history: { 'YYYY-MM-DD': [workoutId, ...] } kept forever. mins: actual minutes per day (newer entries).
+  const state = { settings: Object.assign({}, DEFAULTS, saved.settings || {}), history: saved.history || {}, mins: saved.mins || {}, lastBackup: saved.lastBackup || null };
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ } }
 
   // ---------------------------------------------------------------- utils
@@ -52,6 +53,11 @@
     mat: '<rect x="3" y="9" width="18" height="6" rx="3"/><path d="M7 9v6"/>',
     band: '<path d="M4 18c3-9 13-9 16 0"/><circle cx="4" cy="18" r="1.5"/><circle cx="20" cy="18" r="1.5"/>',
     heart: '<path d="M12 20s-7.5-4.4-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.6 12 20 12 20z"/>',
+    progress: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2" fill="currentColor" stroke="none"/><rect x="3.5" y="13.5" width="7" height="7" rx="2" fill="currentColor" stroke="none"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+    share: '<path d="M12 3.5v11M7.5 8L12 3.5 16.5 8"/><path d="M6 11.5H5a1.5 1.5 0 0 0-1.5 1.5v6A1.5 1.5 0 0 0 5 20.5h14a1.5 1.5 0 0 0 1.5-1.5v-6a1.5 1.5 0 0 0-1.5-1.5h-1"/>',
+    download: '<path d="M12 3.5v11M7.5 10L12 14.5 16.5 10"/><path d="M4 17v1.5A2 2 0 0 0 6 20.5h12a2 2 0 0 0 2-2V17"/>',
+    left: '<path d="M14.5 6L8.5 12l6 6"/>',
+    right: '<path d="M9.5 6l6 6-6 6"/>',
     sparkle: '<path d="M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>'
   };
@@ -136,7 +142,7 @@
   }
   function tabbar(active) {
     const t = (id, lbl, ic) => `<a class="tab press ${active === id ? 'on' : ''}" href="#/${id}" aria-label="${lbl}">${icon(ic)}<span>${lbl}</span></a>`;
-    return `<nav class="tabbar glass">${t('today', 'Today', 'today')}${t('plan', 'Plan', 'plan')}${t('settings', 'Settings', 'settings')}</nav>`;
+    return `<nav class="tabbar glass">${t('today', 'Today', 'today')}${t('plan', 'Plan', 'plan')}${t('progress', 'Progress', 'progress')}${t('settings', 'Settings', 'settings')}</nav>`;
   }
   function weekStrip() {
     const t = dateKey(today());
@@ -254,6 +260,124 @@
     return html;
   }
 
+  // ---------------------------------------------------------------- progress
+  const parseKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const plannedMins = {};
+  function minutesOn(k) {
+    if (state.mins[k]) return state.mins[k];
+    return (state.history[k] || []).reduce((a, id) => {
+      const w = D.WORKOUTS[id]; if (!w) return a;
+      if (!(id in plannedMins)) plannedMins[id] = mins(D.totalSeconds(stepsFor(w)));
+      return a + plannedMins[id];
+    }, 0);
+  }
+  // Streaks count workout days in a row; scheduled rest days don't break a streak.
+  function streaks() {
+    const keys = Object.keys(state.history).filter(k => state.history[k].length).sort();
+    if (!keys.length) return { current: 0, best: 0 };
+    const isRest = d => D.SCHEDULE[d.getDay()] === 'rest';
+    let best = 0, run = 0, d = parseKey(keys[0]);
+    const end = today();
+    for (; d <= end; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+      const done = doneOn(d);
+      if (done) { run++; best = Math.max(best, run); }
+      else if (!isRest(d) && dateKey(d) !== dateKey(end)) run = 0; // today isn't over yet
+    }
+    return { current: run, best };
+  }
+  let progressYear = today().getFullYear();
+  function viewProgress() {
+    const Y = progressYear, now = today(), tk = dateKey(now);
+    const yearKeys = Object.keys(state.history).filter(k => k.startsWith(Y + '-') && state.history[k].length);
+    const count = yearKeys.reduce((a, k) => a + state.history[k].length, 0);
+    const minutes = yearKeys.reduce((a, k) => a + minutesOn(k), 0);
+    const st = streaks();
+    const byType = { hiit: 0, strength: 0, pilates: 0 };
+    yearKeys.forEach(k => state.history[k].forEach(id => { const w = D.WORKOUTS[id]; if (w) byType[w.type]++; }));
+    const monthCounts = Array(12).fill(0);
+    yearKeys.forEach(k => { monthCounts[+k.slice(5, 7) - 1] += state.history[k].length; });
+    const bestM = monthCounts.indexOf(Math.max(...monthCounts));
+    const MN = Array.from({ length: 12 }, (_, m) => new Date(Y, m, 1).toLocaleDateString(undefined, { month: 'short' }));
+    const months = MN.map((name, m) => {
+      const first = new Date(Y, m, 1), days = new Date(Y, m + 1, 0).getDate(), lead = (first.getDay() + 6) % 7; // Monday first
+      let cells = '';
+      for (let i = 0; i < lead; i++) cells += '<i class="pad"></i>';
+      for (let d = 1; d <= days; d++) {
+        const dt = new Date(Y, m, d), k = dateKey(dt), ids = state.history[k] || [];
+        const w = ids.length && D.WORKOUTS[ids[ids.length - 1]];
+        const cls = [w ? 'on' : '', ids.length > 1 ? 'multi' : '', k === tk ? 'now' : '', dt > now ? 'future' : ''].join(' ');
+        cells += `<i class="${cls}" ${w ? `style="--tint:${TYPE[w.type].color}"` : ''} title="${k}"></i>`;
+      }
+      return `<div class="mon"><div class="mh"><span>${name}</span><b>${monthCounts[m] || ''}</b></div><div class="mg">${cells}</div></div>`;
+    }).join('');
+    const total = byType.hiit + byType.strength + byType.pilates;
+    const bar = Object.keys(byType).map(t => byType[t] ? `<i style="flex:${byType[t]};background:${TYPE[t].color}"></i>` : '').join('');
+    const firstYear = Math.min(Y, ...Object.keys(state.history).map(k => +k.slice(0, 4)));
+    return `<div class="view">
+      <div class="eyebrow">Your training</div>
+      <h1 class="large-title">Progress</h1>
+      <div class="year-nav glass">
+        <button class="icon-btn press" data-year="-1" ${Y <= firstYear ? 'disabled' : ''} aria-label="Previous year">${icon('left')}</button>
+        <b>${Y}</b>
+        <button class="icon-btn press" data-year="1" ${Y >= now.getFullYear() ? 'disabled' : ''} aria-label="Next year">${icon('right')}</button>
+      </div>
+      <div class="pstats">
+        <div class="stat glass"><b>${count}</b><span>workouts</span></div>
+        <div class="stat glass"><b>${minutes >= 600 ? (minutes / 60).toFixed(minutes >= 6000 ? 0 : 1) : minutes}</b><span>${minutes >= 600 ? 'hours' : 'minutes'}</span></div>
+        <div class="stat glass"><b>${st.current}</b><span>current streak</span></div>
+        <div class="stat glass"><b>${st.best}</b><span>best streak</span></div>
+      </div>
+      <div class="section-h"><h3>Year at a glance</h3><span class="foot">${monthCounts[bestM] ? 'Best: ' + MN[bestM] : ''}</span></div>
+      <div class="heat glass">${months}</div>
+      <div class="legend">${['hiit', 'strength', 'pilates'].map(t => `<span><i style="background:${TYPE[t].color}"></i>${TYPE[t].label}</span>`).join('')}<span><i class="multi-key"></i>2+ in a day</span></div>
+      <div class="section-h"><h3>Mix</h3><span class="foot">${total ? total + ' sessions' : ''}</span></div>
+      <div class="group glass mix">
+        ${total ? `<div class="mixbar">${bar}</div>` : ''}
+        ${['hiit', 'strength', 'pilates'].map(t => `<div class="cell"><div class="lbl"><span class="dotk" style="background:${TYPE[t].color}"></span>${TYPE[t].label}</div><div class="hint">${byType[t]}${total ? ' · ' + Math.round(byType[t] / total * 100) + '%' : ''}</div></div>`).join('')}
+      </div>
+      <p class="group-foot">Streaks count workout days in a row. Scheduled rest days don't break them. Back up your progress in Settings.</p>
+    </div>${tabbar('progress')}`;
+  }
+
+  // ---------------------------------------------------------------- backup
+  function backupBlob() {
+    const data = { app: 'PULSE', format: 1, exportedAt: new Date().toISOString(), settings: state.settings, history: state.history, mins: state.mins };
+    return new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+  }
+  async function exportBackup() {
+    const name = `PULSE-backup-${dateKey(today())}.json`;
+    const blob = backupBlob();
+    const file = new File([blob], name, { type: 'application/json' });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'PULSE backup' });
+      } else {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }
+      state.lastBackup = new Date().toISOString(); save(); route(); toast('Backup saved');
+    } catch (e) { if (e && e.name !== 'AbortError') toast('Could not export'); }
+  }
+  // Merge so importing the same backup twice never double-counts: per day, keep the higher count of each workout.
+  function importBackup(text) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { toast('That file isn\'t a PULSE backup'); return; }
+    if (!data || data.app !== 'PULSE' || typeof data.history !== 'object') { toast('That file isn\'t a PULSE backup'); return; }
+    let added = 0;
+    for (const k of Object.keys(data.history)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !Array.isArray(data.history[k])) continue;
+      const mine = state.history[k] || [], theirs = data.history[k].filter(id => typeof id === 'string' && D.WORKOUTS[id]);
+      const cnt = a => a.reduce((m, id) => (m[id] = (m[id] || 0) + 1, m), {});
+      const cm = cnt(mine), ct = cnt(theirs), out = mine.slice();
+      for (const id in ct) for (let i = cm[id] || 0; i < ct[id]; i++) { out.push(id); added++; }
+      if (out.length) state.history[k] = out;
+      const tm = data.mins && +data.mins[k];
+      if (tm > 0 && tm < 600) state.mins[k] = Math.max(state.mins[k] || 0, Math.round(tm));
+    }
+    save(); route();
+    toast(added ? `Restored ${added} workout${added === 1 ? '' : 's'}` : 'Already up to date');
+  }
+
   function viewSettings() {
     const st = state.settings;
     const seg = (key, opts, fmt) => `<div class="seg">${opts.map(o => `<button data-set="${key}" data-val="${o}" class="${st[key] === o ? 'on' : ''}">${fmt ? fmt(o) : o}</button>`).join('')}</div>`;
@@ -276,7 +400,12 @@
         <div class="cell"><div><div class="lbl">Voice cues</div><div class="hint">Announces each move</div></div>${sw('voice')}</div>
       </div>
       <p class="group-foot">Tip: turn off Silent Mode to hear beeps. The screen stays awake during a workout.</p>
-      <div class="group-h">Progress</div>
+      <div class="group-h">Backup</div>
+      <div class="group glass">
+        <button class="cell press" data-export style="width:100%;text-align:left"><div><div class="lbl">Export backup</div><div class="hint">${state.lastBackup ? 'Last backup ' + new Date(state.lastBackup).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Never backed up'}</div></div><span class="cell-ic">${icon('share')}</span></button>
+        <label class="cell press" style="width:100%"><div><div class="lbl">Import backup</div><div class="hint">Merges with your current history</div></div><span class="cell-ic">${icon('download')}</span><input type="file" accept="application/json,.json" data-import hidden></label>
+      </div>
+      <p class="group-foot">Your progress lives on this phone. Export saves a small file you can keep in Files, iCloud Drive or Google Drive. Import it on a new phone to pick up where you left off.</p>
       <div class="group glass"><button class="cell press" data-reset style="width:100%;color:var(--magenta);font-weight:600">Reset workout history</button></div>
       <p class="group-foot">PULSE works offline once it's installed. In Safari, tap Share → Add to Home Screen.</p>
     </div>${tabbar('settings')}`;
@@ -313,6 +442,7 @@
     if (name === 'plan') html = viewPlan();
     else if (name === 'w') html = viewWorkout(arg);
     else if (name === 'settings') html = viewSettings();
+    else if (name === 'progress') html = viewProgress();
     else html = viewToday();
     app.innerHTML = html;
     mountFigures(app);
@@ -320,6 +450,13 @@
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
+  app.addEventListener('change', e => {
+    const inp = e.target.closest('[data-import]');
+    if (!inp || !inp.files[0]) return;
+    const f = inp.files[0];
+    if (f.size > 2e6) { toast('That file is too large'); return; }
+    f.text().then(importBackup);
+  });
 
   app.addEventListener('click', e => {
     const t = e.target.closest('button, [data-start]');
@@ -329,7 +466,9 @@
     if (t.dataset.body) { state.settings.body = t.dataset.body; save(); route(); return; }
     if (t.dataset.set) { state.settings[t.dataset.set] = isNaN(+t.dataset.val) ? t.dataset.val : +t.dataset.val; save(); route(); return; }
     if (t.dataset.toggle) { const k = t.dataset.toggle; state.settings[k] = !state.settings[k]; save(); route(); return; }
-    if ('reset' in t.dataset) { if (confirm('Clear your workout history?')) { state.history = {}; save(); toast('History cleared'); route(); } }
+    if ('reset' in t.dataset) { if (confirm('Clear your workout history? Export a backup first if you might want it back.')) { state.history = {}; state.mins = {}; save(); toast('History cleared'); route(); } }
+    if ('export' in t.dataset) { exportBackup(); return; }
+    if (t.dataset.year) { progressYear += +t.dataset.year; route(); }
   });
 
   // ---------------------------------------------------------------- player
@@ -551,6 +690,7 @@
     p.running = false; p.finished = true;
     const k = dateKey(today());
     state.history[k] = (state.history[k] || []).concat(p.w.id);
+    state.mins[k] = (state.mins[k] || 0) + Math.max(1, Math.round((Date.now() - p.startedAt) / 60000));
     save();
     keepAwake(false);
     audio.chime(true); setTimeout(() => audio.chime(true), 350);
@@ -575,6 +715,8 @@
   // ---------------------------------------------------------------- boot
   if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { voice.v = null; };
   route();
+  // Ask the browser not to clear our data under storage pressure
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
   // Preview hook for screenshots/mockups: ?demo=strengthA&step=12 opens the player paused on a step
   const qp = new URLSearchParams(location.search);
   if (qp.get('demo') && D.WORKOUTS[qp.get('demo')]) { startWorkout(qp.get('demo')); pause(); goTo(+qp.get('step') || 0); }
