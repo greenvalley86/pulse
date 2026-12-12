@@ -293,9 +293,11 @@ svg { display: block; }
 .year-nav .icon-btn { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; background: var(--fill); }
 .year-nav .icon-btn svg { width: 20px; height: 20px; }
 .year-nav .icon-btn:disabled { opacity: .3; }
-.pstats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.pstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .pstats .stat { border-radius: var(--r-md); padding: 14px 16px; }
-.pstats .stat b { font-size: 28px; }
+.pstats .stat { padding: 12px 12px; }
+.pstats .stat b { font-size: 24px; }
+.pstats .stat a { color: var(--magenta); font-weight: 600; }
 .heat { border-radius: var(--r-lg); padding: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 12px; }
 .mon .mh { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 600; color: var(--text-2); margin: 0 1px 5px; }
 .mon .mh b { color: var(--magenta); font: 700 12px var(--font-round); }
@@ -315,3 +317,17 @@ svg { display: block; }
 .cell-ic { color: var(--magenta); display: grid; }
 .cell-ic svg { width: 22px; height: 22px; }
 @media (max-width: 360px) { .heat { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---------- Profile & demo ---------- */
+.profile .seg button { padding: 0 12px; }
+.field { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 12px; background: var(--fill); }
+.field input { width: 56px; border: 0; background: none; font: 600 17px var(--font-round); color: var(--text); text-align: right; outline: none; -moz-appearance: textfield; }
+.field input::-webkit-outer-spin-button, .field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.field input::placeholder { color: var(--text-3); }
+.field i { font-style: normal; font-size: 14px; color: var(--text-2); }
+.field-pair { display: inline-flex; gap: 6px; }
+.field-pair input { width: 30px; }
+.endk { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
+.endk small { font-size: 11px; color: var(--text-3); }
+.yt-btn { color: #fff; background: #E62117 !important; box-shadow: 0 6px 18px rgba(230, 33, 23, .28), inset 0 1px 0 rgba(255, 255, 255, .3); }
+.yt-btn svg { width: 22px; height: 22px; }
