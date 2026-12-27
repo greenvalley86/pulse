@@ -256,6 +256,8 @@ svg { display: block; }
 .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .ring .num { position: absolute; inset: 0; display: grid; place-items: center; font: 700 30px var(--font-round); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 .ring .num.sm { font-size: 24px; }
+.ring .unit { position: absolute; left: 0; right: 0; bottom: 27%; text-align: center; font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+.ring .num.withunit { padding-bottom: 12px; }
 .ctl { display: flex; gap: 10px; justify-content: flex-end; align-items: center; }
 .ctl .icon-btn { width: 52px; height: 52px; border-radius: 26px; }
 .p-controls .play { width: 72px; height: 72px; border-radius: 36px; background: var(--grad); color: #fff; box-shadow: 0 10px 24px rgba(236, 56, 152, .38), inset 0 1px 0 rgba(255, 255, 255, .45); display: grid; place-items: center; }
@@ -331,3 +333,22 @@ svg { display: block; }
 .endk small { font-size: 11px; color: var(--text-3); }
 .yt-btn { color: #fff; background: #E62117 !important; box-shadow: 0 6px 18px rgba(230, 33, 23, .28), inset 0 1px 0 rgba(255, 255, 255, .3); }
 .yt-btn svg { width: 22px; height: 22px; }
+
+/* ---------- Coaching ---------- */
+.breath-pill { position: absolute; left: 50%; bottom: 14px; z-index: 2; display: none; align-items: baseline; gap: 8px; padding: 10px 18px; border-radius: 22px; transform: translateX(-50%); white-space: nowrap;
+  color: #fff; background: linear-gradient(135deg, #5B8DEF, #8A6FE8); box-shadow: 0 8px 22px rgba(91, 141, 239, .35), inset 0 1px 0 rgba(255, 255, 255, .4); transition: background .4s, box-shadow .4s; }
+.breath-pill.on { display: inline-flex; }
+.breath-pill b { font: 800 15px var(--font-round); letter-spacing: .08em; text-transform: uppercase; }
+.breath-pill span { font-size: 15px; font-weight: 600; opacity: .92; }
+.breath-pill.exhale { background: var(--grad); box-shadow: 0 8px 22px rgba(236, 56, 152, .35), inset 0 1px 0 rgba(255, 255, 255, .4); }
+.player.paused .breath-pill { opacity: .6; }
+.yt-chip { color: #fff; background: #E62117; margin-left: auto; }
+.yt-chip svg { width: 16px; height: 16px; }
+.coach-box { border-radius: var(--r-md); background: var(--fill); padding: 12px 14px; margin: 4px 0 6px; }
+.coach-h { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin: 2px 0 6px; }
+.coach-h + ul, .breath-row + .coach-h { margin-top: 0; }
+.breath-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 15px; margin-bottom: 10px; }
+.breath-row span { font-weight: 800; font-size: 13px; letter-spacing: .05em; text-transform: uppercase; color: #fff; padding: 2px 8px; border-radius: 8px; background: var(--grad); }
+.breath-row span.in { background: linear-gradient(135deg, #5B8DEF, #8A6FE8); }
+.breath-row i { font-style: normal; color: var(--text-3); margin: 0 2px; }
+.coach-box ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 15px; color: var(--text-2); }

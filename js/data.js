@@ -6,6 +6,8 @@
  *   t     = seconds (timed moves)
  *   reps  = rep count; duration = reps x tempo (rounded to 5 s)
  *   side  = 'split' -> two steps (left then right), 'alt' -> one step, alternate sides
+ *   warmBreak / coolBreak = seconds of rest between warm-up / cool-down moves (default 10)
+ * Spoken form and breathing tips live in js/coach.js.
  */
 (function (global) {
   'use strict';
@@ -17,7 +19,7 @@
       tagline: 'A new move every interval',
       focus: 'Total-body cardio, legs and core',
       equipment: 'Mat only',
-      work: 20, rest: 10, breakSec: 30,
+      work: 20, rest: 10, breakSec: 30, warmBreak: 5,
       warmupNote: 'Cardio warm-up, 25 seconds per move',
       warmup: [
         { n: 'Jog in place', a: 'jog', t: 25, cue: 'Start light. Get your feet moving.' },
@@ -222,34 +224,46 @@
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Monday first
 
-  const round5 = s => Math.max(15, Math.round(s / 5) * 5);
+  const coachFor = n => (global.PulseCoach && global.PulseCoach[n]) || {};
+  // Rep-based moves: the player counts reps down at the move's tempo instead of showing a timer.
+  const repStep = (ex, count, perRep) => ({ reps: count, repDur: perRep, dur: Math.round(count * perRep * 10) / 10, isReps: true });
 
   // Expand a workout into a flat list of timed steps.
   function buildSteps(w, opts) {
     opts = opts || {};
     const steps = [];
+    const push = st => { const c = coachFor(st.n); steps.push(Object.assign({}, st, { tips: c.tips || [], breath: c.breath || null })); };
     const pushTimed = (item, kind, section) => {
       if (item.side === 'split') {
         const labels = item.sideLabels || ['Left side', 'Right side'];
-        steps.push(Object.assign({}, item, { kind, section, dur: item.t, sideLabel: labels[0], mirror: false }));
-        steps.push(Object.assign({}, item, { kind, section, dur: item.t, sideLabel: labels[1], mirror: true }));
-      } else steps.push(Object.assign({}, item, { kind, section, dur: item.t }));
+        push(Object.assign({}, item, { kind, section, dur: item.t, sideLabel: labels[0], mirror: false }));
+        push(Object.assign({}, item, { kind, section, dur: item.t, sideLabel: labels[1], mirror: true }));
+      } else push(Object.assign({}, item, { kind, section, dur: item.t }));
     };
-    w.warmup.forEach(it => pushTimed(it, 'warmup', 'Warm-up'));
+    // Warm-up and cool-down moves with a short breather in between
+    const pushFlow = (items, kind, section, gap) => items.forEach((it, i) => {
+      pushTimed(it, kind, section);
+      if (i < items.length - 1 && gap > 0) {
+        const nx = items[i + 1];
+        steps.push({ kind: 'rest', section, n: 'Short break', dur: gap, tips: [], breath: null,
+          cue: kind === 'warmup' ? `Shake it out. Get ready for ${nx.n.toLowerCase()}.` : `Take a breath and set up for ${nx.n.toLowerCase()}.` });
+      }
+    });
+    pushFlow(w.warmup, 'warmup', 'Warm-up', w.warmBreak === undefined ? 10 : w.warmBreak);
 
     if (w.type === 'hiit') {
-      steps.push({ kind: 'ready', section: 'Get ready', n: 'Get ready', dur: 10, cue: 'Take a deep breath. 20 seconds on, 10 seconds rest.' });
+      steps.push({ kind: 'ready', section: 'Get ready', n: 'Get ready', dur: 10, tips: [], breath: null, cue: 'Take a deep breath. 20 seconds on, 10 seconds rest.' });
       w.blocks.forEach((b, bi) => {
         b.items.forEach((it, i) => {
-          steps.push(Object.assign({}, it, { kind: 'work', section: b.name, dur: w.work, repsText: w.work + ' seconds', round: bi + 1 }));
+          push(Object.assign({}, it, { kind: 'work', section: b.name, dur: w.work, repsText: w.work + ' seconds', round: bi + 1 }));
           const lastInBlock = i === b.items.length - 1;
-          if (!lastInBlock) steps.push({ kind: 'rest', section: b.name, n: 'Rest', dur: w.rest, cue: 'Keep your feet moving. A light boxer shuffle is fine.' });
-          else if (bi < w.blocks.length - 1) steps.push({ kind: 'break', section: b.name, n: 'Water break', dur: w.breakSec, cue: "Grab a sip of water. Keep moving, you're doing great." });
+          if (!lastInBlock) steps.push({ kind: 'rest', section: b.name, tips: [], breath: null, n: 'Rest', dur: w.rest, cue: 'Keep your feet moving. A light boxer shuffle is fine.' });
+          else if (bi < w.blocks.length - 1) steps.push({ kind: 'break', section: b.name, tips: [], breath: null, n: 'Water break', dur: w.breakSec, cue: "Grab a sip of water. Keep moving, you're doing great." });
         });
       });
     } else {
       const rest = w.type === 'strength' ? (opts.rest || 40) : (w.transition || 15);
-      steps.push({ kind: 'ready', section: 'Get ready', n: 'Get ready', dur: 10, cue: w.type === 'strength' ? 'Grab your band. 2 rounds, rest between moves.' : 'Lie on your mat. Move slowly and with control.' });
+      steps.push({ kind: 'ready', section: 'Get ready', n: 'Get ready', dur: 10, tips: [], breath: null, cue: w.type === 'strength' ? 'Grab your band. 2 rounds, rest between moves.' : 'Lie on your mat. Move slowly and with control.' });
       for (let r = 1; r <= w.rounds; r++) {
         w.exercises.forEach((ex, i) => {
           const tempo = ex.tempo || w.tempo;
@@ -258,32 +272,32 @@
           if (ex.t) {
             const label = ex.t + ' seconds' + (ex.side === 'split' ? ' per side' : '');
             if (ex.side === 'split') {
-              steps.push(Object.assign({}, ex, base, { dur: ex.t, sideLabel: 'Left side', repsText: label, mirror: false }));
-              steps.push(Object.assign({}, ex, base, { dur: ex.t, sideLabel: 'Right side', repsText: label, mirror: true }));
-            } else steps.push(Object.assign({}, ex, base, { dur: ex.t, repsText: label }));
+              push(Object.assign({}, ex, base, { dur: ex.t, sideLabel: 'Left side', repsText: label, mirror: false }));
+              push(Object.assign({}, ex, base, { dur: ex.t, sideLabel: 'Right side', repsText: label, mirror: true }));
+            } else push(Object.assign({}, ex, base, { dur: ex.t, repsText: label }));
           } else if (ex.side === 'split') {
             const labels = ex.sideLabels || ['Left side', 'Right side'];
-            const d = round5(ex.reps * tempo);
             const label = ex.repsLabel || (ex.reps + ' reps per side');
-            steps.push(Object.assign({}, ex, base, { dur: d, sideLabel: labels[0], repsText: label, mirror: false }));
-            steps.push(Object.assign({}, ex, base, { dur: d, sideLabel: labels[1], repsText: label, mirror: true }));
+            push(Object.assign({}, ex, base, repStep(ex, ex.reps, tempo), { sideLabel: labels[0], repsText: label, mirror: false }));
+            push(Object.assign({}, ex, base, repStep(ex, ex.reps, tempo), { sideLabel: labels[1], repsText: label, mirror: true }));
           } else if (ex.side === 'alt') {
-            steps.push(Object.assign({}, ex, base, { dur: round5(ex.reps * 2 * tempo), repsText: ex.reps + ' per side', sideLabel: 'Alternate sides' }));
+            // one rep = one side, so 8 per side counts down from 16
+            push(Object.assign({}, ex, base, repStep(ex, ex.reps * 2, tempo), { repsText: ex.reps + ' per side', sideLabel: 'Alternate sides' }));
           } else {
-            steps.push(Object.assign({}, ex, base, { dur: round5(ex.reps * tempo), repsText: ex.repsLabel || (ex.reps + ' reps') }));
+            push(Object.assign({}, ex, base, repStep(ex, ex.reps, tempo), { repsText: ex.repsLabel || (ex.reps + ' reps') }));
           }
           const lastEx = i === w.exercises.length - 1;
-          if (!lastEx) steps.push({ kind: 'rest', section, n: w.type === 'strength' ? 'Rest' : 'Transition', dur: rest, cue: w.type === 'strength' ? 'Shake it out and breathe. Rest longer if you need to.' : 'Breathe and set up for the next move.' });
-          else if (r < w.rounds) steps.push({ kind: 'break', section, n: 'Round ' + (r + 1) + ' next', dur: w.roundBreak, cue: 'Nice work. Sip some water. Round ' + (r + 1) + ' is coming up.' });
+          if (!lastEx) steps.push({ kind: 'rest', section, tips: [], breath: null, n: w.type === 'strength' ? 'Rest' : 'Transition', dur: rest, cue: w.type === 'strength' ? 'Shake it out and breathe. Rest longer if you need to.' : 'Breathe and set up for the next move.' });
+          else if (r < w.rounds) steps.push({ kind: 'break', section, tips: [], breath: null, n: 'Round ' + (r + 1) + ' next', dur: w.roundBreak, cue: 'Nice work. Sip some water. Round ' + (r + 1) + ' is coming up.' });
         });
       }
     }
-    w.cooldown.forEach(it => pushTimed(it, 'cooldown', 'Cool-down'));
+    pushFlow(w.cooldown, 'cooldown', 'Cool-down', w.coolBreak === undefined ? 10 : w.coolBreak);
     steps.forEach((s, i) => { s.index = i; });
     return steps;
   }
 
   function totalSeconds(steps) { return steps.reduce((s, x) => s + x.dur, 0); }
 
-  global.PulseData = { WORKOUTS, SCHEDULE, DAY_NAMES, WEEK_ORDER, buildSteps, totalSeconds };
+  global.PulseData = { WORKOUTS, SCHEDULE, DAY_NAMES, WEEK_ORDER, buildSteps, totalSeconds, coachFor };
 })(window);

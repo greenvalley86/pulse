@@ -1,12 +1,13 @@
 /* PULSE service worker: caches the whole app so it runs offline.
    Bump VERSION whenever you change any file, so phones pick up the update. */
-const VERSION = 'pulse-v5';
+const VERSION = 'pulse-v6';
 const ASSETS = [
   './',
   'index.html',
   'css/app.css',
   'js/figure.js',
   'js/poses.js',
+  'js/coach.js',
   'js/data.js',
   'js/app.js',
   'manifest.webmanifest',

@@ -20,6 +20,7 @@ A weekly home-workout web app for iPhone: HIIT, strength and Pilates sessions, a
 index.html            app shell
 css/app.css           Liquid Glass–style UI (light + dark mode)
 js/data.js            the workout plan: exercises, reps, timings, cues  ← edit me
+js/coach.js           spoken form tips and breathing patterns per exercise  ← edit me
 js/poses.js           keyframe animations for every exercise
 js/figure.js          the figure rig/renderer (woman + man)
 js/app.js             screens, timer, sounds, voice cues
@@ -57,7 +58,10 @@ To tweak a movement, open `gallery.html`, find the exercise, adjust its angles i
 - **Progress tab** (`viewProgress` in `app.js`): year heatmap, workouts, time, calories, streaks (rest days don't break them), workout mix.
 - **Backup** (Settings): exports a JSON file through the iOS share sheet; import merges without double-counting. Storage key `pulse.v1` holds `settings`, `history` (date → workout ids), `mins`, `kcal`, `lastBackup`.
 - **Calories**: `MET` table in `app.js`. Movement cost `(MET − 1) × 3.5 × kg / 200` per minute plus Mifflin–St Jeor resting burn. Needs at least a weight in Settings → About you.
-- **Watch demo**: the exercise sheet opens a YouTube search (`ytQuery` adds HIIT / Pilates / resistance band context).
+- **Watch demo**: the exercise sheet and the workout player (Demo button, pauses the workout) open a YouTube search (`ytQuery` adds HIIT / Pilates / resistance band context).
+- **Voice coach** (`coachEvents` in `app.js`, content in `coach.js`): form tips spread through each move; rep sets count down at the move's tempo with an Inhale/Exhale prompt, a soft tick per rep and "three more, two, last one".
+- **Sounds**: 3-2-1 beeps on timed steps. "Play in Silent Mode" (Settings) uses `navigator.audioSession = 'playback'` so beeps work with the Silent switch on; it can pause music from other apps.
+- **Breaks**: `warmBreak` / `coolBreak` in `data.js` add rests between warm-up and cool-down moves (10 s by default, 5 s for the HIIT warm-up).
 - **Updates**: the app checks for a new service worker whenever it comes to the front and reloads itself (never mid-workout). Settings shows the version.
 
 ---

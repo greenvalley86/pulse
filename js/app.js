@@ -6,7 +6,7 @@
 
   // ---------------------------------------------------------------- state
   const KEY = 'pulse.v1';
-  const DEFAULTS = { body: 'female', sound: true, voice: true, rest: 40, units: 'imperial', sex: '', age: null, heightCm: null, weightKg: null };
+  const DEFAULTS = { body: 'female', sound: true, voice: true, rest: 40, silentSound: true, units: 'imperial', sex: '', age: null, heightCm: null, weightKg: null };
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
   const saved = load();
   // history: { 'YYYY-MM-DD': [workoutId, ...] } kept forever. mins: actual minutes per day (newer entries).
@@ -85,25 +85,52 @@
   }
 
   // ---------------------------------------------------------------- audio & voice
+  // iPhone note: Web Audio is muted by the Silent switch unless the page is in "media playback" mode.
+  // navigator.audioSession (iOS 16.4+) switches that on; older iOS gets the same effect from a looping
+  // silent <audio> element. Playback mode can pause music from other apps, hence the setting.
+  function silentWavUrl() {
+    const n = 4000, b = new ArrayBuffer(44 + n), v = new DataView(b);
+    const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+  }
   const audio = {
-    ctx: null,
+    ctx: null, keepEl: null,
+    session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) { /* unsupported */ } },
     unlock() {
+      this.session(state.settings.silentSound ? 'playback' : 'ambient');
       try {
         if (!this.ctx) { const C = window.AudioContext || window.webkitAudioContext; if (C) this.ctx = new C(); }
-        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+        if (this.ctx && this.ctx.state !== 'running') this.ctx.resume();
         if (this.ctx) { const b = this.ctx.createBuffer(1, 1, 22050), s = this.ctx.createBufferSource(); s.buffer = b; s.connect(this.ctx.destination); s.start(0); }
       } catch (e) { /* no audio */ }
+      if (state.settings.silentSound && !navigator.audioSession) this.keepAlive(true);
     },
-    beep(freq, dur, vol) {
+    keepAlive(on) {
+      try {
+        if (on) {
+          if (!this.keepEl) { this.keepEl = new Audio(silentWavUrl()); this.keepEl.loop = true; this.keepEl.setAttribute('playsinline', ''); }
+          const pr = this.keepEl.play(); if (pr && pr.catch) pr.catch(() => {});
+        } else if (this.keepEl) this.keepEl.pause();
+      } catch (e) { /* ignore */ }
+    },
+    release() { this.keepAlive(false); this.session('auto'); },
+    beep(freq, dur, vol, wave) {
       if (!state.settings.sound || !this.ctx) return;
       try {
-        const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
-        o.type = 'sine'; o.frequency.value = freq || 880;
+        // after speech, a call or backgrounding, iOS can leave the context suspended or "interrupted"
+        if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+        const t = this.ctx.currentTime + .01, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = wave || 'triangle'; o.frequency.value = freq || 880;
         g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol || .22, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + (dur || .12));
         o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + (dur || .12) + .03);
       } catch (e) { /* ignore */ }
     },
-    chime(up) { this.beep(up ? 1046 : 659, .22, .25); setTimeout(() => this.beep(up ? 1568 : 523, .32, .22), 130); }
+    countdown(final) { this.beep(final ? 1175 : 880, final ? .22 : .13, .42); },
+    tick() { this.beep(700, .05, .16, 'sine'); },
+    chime(up) { this.beep(up ? 1046 : 659, .22, .3); setTimeout(() => this.beep(up ? 1568 : 523, .32, .26), 130); }
   };
   const voice = {
     v: null,
@@ -114,9 +141,10 @@
       return this.v;
     },
     unlock() { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { /* ignore */ } },
-    say(t) {
-      if (!state.settings.voice || !('speechSynthesis' in window)) return;
-      try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); const v = this.pick(); if (v) u.voice = v; u.rate = 1.02; speechSynthesis.speak(u); } catch (e) { /* ignore */ }
+    // queue = true lets the line wait for the current one instead of cutting it off
+    say(t, queue) {
+      if (!state.settings.voice || !('speechSynthesis' in window) || !t) return;
+      try { if (!queue) speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); const v = this.pick(); if (v) u.voice = v; u.rate = 1.02; speechSynthesis.speak(u); } catch (e) { /* ignore */ }
     }
   };
   let wakeLock = null;
@@ -447,9 +475,10 @@
       <div class="group-h">Sound</div>
       <div class="group glass">
         <div class="cell"><div><div class="lbl">Countdown beeps</div><div class="hint">3-2-1 and start chimes</div></div>${sw('sound')}</div>
-        <div class="cell"><div><div class="lbl">Voice cues</div><div class="hint">Announces each move</div></div>${sw('voice')}</div>
+        <div class="cell"><div><div class="lbl">Voice coach</div><div class="hint">Moves, breathing and form tips</div></div>${sw('voice')}</div>
+        <div class="cell"><div><div class="lbl">Play in Silent Mode</div><div class="hint">May pause music from other apps</div></div>${sw('silentSound')}</div>
       </div>
-      <p class="group-foot">Tip: turn off Silent Mode to hear beeps. The screen stays awake during a workout.</p>
+      <p class="group-foot">With Play in Silent Mode off, beeps mix with your music but you'll need to turn off Silent Mode to hear them. The screen stays awake during a workout.</p>
       <div class="group-h">Backup</div>
       <div class="group glass">
         <button class="cell press" data-export style="width:100%;text-align:left"><div><div class="lbl">Export backup</div><div class="hint">${state.lastBackup ? 'Last backup ' + new Date(state.lastBackup).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Never backed up'}</div></div><span class="cell-ic">${icon('share')}</span></button>
@@ -484,6 +513,15 @@
     }, 1600);
   }
 
+  function coachBlock(item) {
+    const c = D.coachFor(item.n), tips = (c.tips || []).filter(t => !/ now\.$/.test(t));
+    if (!c.breath && !tips.length) return '';
+    return `<div class="coach-box">
+      ${c.breath && item.reps ? `<div class="coach-h">Breathing</div><div class="breath-row"><span class="${c.breath[0][0] === 'Inhale' ? 'in' : 'out'}">${esc(c.breath[0][0])}</span>${esc(c.breath[0][1])}<i>→</i><span class="${c.breath[1][0] === 'Inhale' ? 'in' : 'out'}">${esc(c.breath[1][0])}</span>${esc(c.breath[1][1])}</div>` : ''}
+      ${tips.length ? `<div class="coach-h">Form tips</div><ul>${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    </div>`;
+  }
+
   function openSheet(item, w) {
     const wrap = document.createElement('div');
     wrap.className = 'sheet-wrap';
@@ -494,6 +532,7 @@
       <div class="stage" data-fig="${item.a}" data-aspect="1.3"></div>
       <p style="margin:0 2px 6px">${esc(item.cue || '')}</p>
       ${item.easy ? `<p class="sub" style="margin:0 2px 14px"><b>Easier:</b> ${esc(item.easy)}</p>` : ''}
+      ${coachBlock(item)}
       <button class="btn-glass press glass yt-btn" data-yt style="width:100%;margin-top:8px">${icon('yt')}Watch demo on YouTube</button>
       <button class="btn-glass press glass" data-close style="width:100%;margin-top:8px">Close</button></div>`;
     document.body.appendChild(wrap);
@@ -607,10 +646,11 @@
         <span class="chip tint tag" data-r="tag"></span><span class="chip side-tag" data-r="side"></span>
         <div class="fig" data-r="fig"></div>
         <div class="rest-overlay"><div class="eyebrow" style="font-size:11px">Up next</div><div class="headline" data-r="restnext"></div></div>
+        <div class="breath-pill" data-r="breath"><b data-r="breathword"></b><span data-r="breathact"></span></div>
       </div>
       <div class="p-info">
         <h2 data-r="name"></h2>
-        <div class="reps"><b data-r="reps"></b><span class="chip paused-badge">Paused</span></div>
+        <div class="reps"><b data-r="reps"></b><span class="chip paused-badge">Paused</span><button class="chip yt-chip press" data-p="yt" aria-label="Watch a demo on YouTube">${icon('yt')}Demo</button></div>
         <p class="cue" data-r="cue"></p>
         <div class="easy" data-r="easy"></div>
       </div>
@@ -619,7 +659,7 @@
           <svg viewBox="0 0 100 100"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F0409C"/><stop offset="1" stop-color="#EE6442"/></linearGradient></defs>
           <circle cx="50" cy="50" r="44" fill="none" stroke="var(--fill)" stroke-width="9"/>
           <circle data-r="ring" cx="50" cy="50" r="44" fill="none" stroke="url(#rg)" stroke-width="9" stroke-linecap="round" stroke-dasharray="276.46" stroke-dashoffset="0"/></svg>
-          <div class="num" data-r="num"></div></div></div>
+          <div class="num" data-r="num"></div><div class="unit" data-r="unit"></div></div></div>
         <button class="play press" data-p="toggle" aria-label="Pause">${icon('pause')}</button>
         <div class="ctl">
           <button class="icon-btn glass press" data-p="prev" aria-label="Previous">${icon('prev')}</button>
@@ -642,6 +682,14 @@
     const b = e.target.closest('[data-p]');
     if (!b) return;
     const a = b.dataset.p;
+    audio.unlock(); // any tap keeps iOS audio alive
+    if (a === 'yt') {
+      const s = player.steps[player.i], target = s.a ? s : nextWork(player.i);
+      if (!target) return;
+      pause(); toast('Paused. Tap play when you\'re back');
+      openYouTube(ytQuery(target, player.w));
+      return;
+    }
     if (a === 'toggle') { player.running ? pause() : resume(); }
     else if (a === 'next') { goTo(player.i + 1); }
     else if (a === 'prev') {
@@ -677,6 +725,7 @@
   function closePlayer() {
     if (!player) return;
     player.el.remove(); player = null;
+    audio.release();
     app.style.display = '';
     keepAwake(false);
     if ('speechSynthesis' in window) speechSynthesis.cancel();
@@ -732,23 +781,67 @@
       player.nextFig.svg.style.opacity = 1;
     } else { r.nextname.textContent = 'Finish'; r.nextlbl.textContent = 'Next'; player.nextFig.svg.style.opacity = 0; }
     $('[data-p="add"]', player.el).style.display = isRest ? '' : 'none';
-    player.lastSec = null;
+    player.lastSec = null; player.lastRep = null;
+    player.events = coachEvents(s);
+    r.breath.classList.toggle('on', !!(s.isReps && s.breath)); r.breath.dataset.h = '';
     if (announce) {
       audio.chime(!isRest);
       let line;
       if (s.kind === 'ready') line = `${player.w.name}. Get ready. First up, ${nx ? nx.n : ''}.`;
       else if (isRest) line = `${s.n}. Next up, ${nx ? nx.n + (nx.sideLabel && nx.sideLabel !== 'Alternate sides' ? ', ' + nx.sideLabel : '') : 'cool-down'}.`;
-      else line = `${s.n}${s.sideLabel && s.sideLabel !== 'Alternate sides' ? ', ' + s.sideLabel : ''}. ${s.kind === 'work' && s.repsText && player.w.type !== 'hiit' ? s.repsText + '.' : ''}`;
+      else {
+        line = `${s.n}${s.sideLabel && s.sideLabel !== 'Alternate sides' ? ', ' + s.sideLabel : ''}. ${s.kind === 'work' && s.repsText && player.w.type !== 'hiit' ? s.repsText + '.' : ''}`;
+        if (s.isReps && s.breath && !s.mirror) line += ` ${s.breath[0][0]} as you ${s.breath[0][1]}, ${s.breath[1][0].toLowerCase()} as you ${s.breath[1][1]}.`;
+      }
       voice.say(line);
     }
     updateTimerUI();
   }
 
+  // Spoken coaching for a step: form tips spread through the move, and "3 more, 2, last one" on rep sets.
+  // Times are ms from the start of the step. Tips keep clear of the opening announcement and the final countdown.
+  function coachEvents(s) {
+    const ev = [], tips = s.tips || [], D_ms = s.dur * 1000;
+    if (!s.a) return ev;
+    if (s.isReps) {
+      const n = s.reps, rep = s.repDur * 1000;
+      const slots = n >= 9 ? [Math.round(n * .3), Math.round(n * .55)] : n >= 6 ? [Math.round(n * .45)] : [];
+      // second side: skip the first tip so it doesn't repeat word for word
+      const pool = s.mirror ? tips.slice(1).concat(tips.slice(0, 1)) : tips;
+      slots.forEach((k, j) => { if (pool[j] && k >= 2 && k <= n - 4) ev.push({ at: k * rep + rep * .2, say: pool[j] }); });
+      if (n >= 5) [[3, 'Three more'], [2, 'Two'], [1, 'Last one']].forEach(([left, txt]) => ev.push({ at: (n - left) * rep + 60, say: txt }));
+    } else {
+      const d = s.dur;
+      let times = d <= 15 ? [] : d <= 30 ? [6] : d <= 45 ? [8, d * .6] : [10, d * .45, d * .72];
+      if (s.mirror) times = times.slice(0, 1);
+      times.forEach((t, j) => { if (tips[j] && t <= d - 5) ev.push({ at: t * 1000, say: tips[j] }); });
+    }
+    return ev.filter(e => e.at < D_ms).sort((a, b) => a.at - b.at);
+  }
+
   function updateTimerUI() {
     const s = player.steps[player.i], rem = currentRemaining(), r = player.r;
     const frac = Math.min(1, Math.max(0, 1 - rem / (s.dur * 1000)));
-    r.num.textContent = mmss(rem / 1000);
-    r.num.classList.toggle('sm', rem >= 60000);
+    if (s.isReps) {
+      // count reps down at the move's tempo; the pill shows which half of the rep you're in
+      const el = s.dur * 1000 - rem, rep = s.repDur * 1000;
+      const idx = Math.min(s.reps - 1, Math.max(0, Math.floor(el / rep)));
+      r.num.textContent = s.reps - idx;
+      r.num.classList.remove('sm'); r.num.classList.add('withunit');
+      r.unit.textContent = s.reps - idx === 1 ? 'last rep' : 'reps left';
+      if (s.breath) {
+        const half = ((el - idx * rep) / rep) < .5 ? 0 : 1, b = s.breath[half];
+        if (r.breath.dataset.h !== String(half) + idx) {
+          r.breath.dataset.h = String(half) + idx;
+          r.breathword.textContent = b[0]; r.breathact.textContent = b[1];
+          r.breath.classList.toggle('exhale', b[0] === 'Exhale');
+        }
+      }
+    } else {
+      r.num.textContent = mmss(rem / 1000);
+      r.num.classList.toggle('sm', rem >= 60000); r.num.classList.remove('withunit');
+      r.unit.textContent = '';
+    }
     r.ring.setAttribute('stroke-dashoffset', (276.46 * frac).toFixed(1));
     const elapsed = s.t0 + s.dur * frac;
     $$('.p-progress b', player.el).forEach((b, k) => {
@@ -771,10 +864,20 @@
         player.i = i;
         setStep(i, true);
       } else {
-        const sec = Math.ceil(rem / 1000);
-        if (sec !== player.lastSec) {
-          if (sec <= 3 && sec >= 1 && player.lastSec !== null) audio.beep(sec === 1 ? 988 : 880, .1, .2);
-          player.lastSec = sec;
+        const s = player.steps[player.i], el = s.dur * 1000 - rem;
+        if (s.isReps) {
+          const idx = Math.floor(el / (s.repDur * 1000));
+          if (idx !== player.lastRep) { if (player.lastRep !== null) audio.tick(); player.lastRep = idx; }
+        } else {
+          const sec = Math.ceil(rem / 1000);
+          if (sec !== player.lastSec) {
+            if (sec <= 3 && sec >= 1 && player.lastSec !== null) audio.countdown(sec === 1);
+            player.lastSec = sec;
+          }
+        }
+        while (player.events.length && player.events[0].at <= el) {
+          const e = player.events.shift();
+          if (e.at > el - 1500) voice.say(e.say, true); // skip lines that are stale (e.g. after resuming)
         }
       }
       updateTimerUI();
