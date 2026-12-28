@@ -5,7 +5,7 @@
 "speed": 1.05,
 "lang": "en-us"
 },
-"count": 577,
+"count": 591,
 "clips": {
 "Jog in place.": "8b5e81fcf0d8.m4a",
 "Breathe in through your nose and out through your mouth. Stay relaxed.": "baafa3100a78.m4a",
@@ -559,6 +559,8 @@
 "Now do three slow, good reps.": "6bc8fbbcd43a.m4a",
 "Calibrated. I'll judge your reps by your own range now.": "f3c4731401a2.m4a",
 "I couldn't see enough movement. Let's try again with full, comfortable reps.": "c03a733f402b.m4a",
+"Keep walking gently.": "c020bfc33f4f.m4a",
+"Let your breathing slow down.": "85cf81d5d091.m4a",
 "Pick up the pace!": "203cd8048d6e.m4a",
 "Keep moving!": "6deaec032e7f.m4a",
 "Great energy, keep it up!": "9380d6b143ec.m4a",
@@ -570,6 +572,17 @@
 "Push for a few more next round!": "4df11d9f91ec.m4a",
 "Stay still and breathe.": "92d63a6e4103.m4a",
 "Good, hold it there.": "6b0d2c19b325.m4a",
+"Both sides matched nicely.": "70e0b9fef273.m4a",
+"Your left side moved about 15 percent less than your right.": "31a2e6149e5f.m4a",
+"Your left side moved about 20 percent less than your right.": "1f0e1968ebf9.m4a",
+"Your left side moved about 30 percent less than your right.": "bd9fe2f877f6.m4a",
+"Your left side moved about 40 percent less than your right.": "a551d30422ed.m4a",
+"Your left side moved about 50 percent less than your right.": "be84dd048ad9.m4a",
+"Your right side moved about 15 percent less than your left.": "4bf53a2d558d.m4a",
+"Your right side moved about 20 percent less than your left.": "971b134c98c6.m4a",
+"Your right side moved about 30 percent less than your left.": "70ff1c0b7fd4.m4a",
+"Your right side moved about 40 percent less than your left.": "1f238ba78667.m4a",
+"Your right side moved about 50 percent less than your left.": "24e2bbf04392.m4a",
 "Pull your heel up toward your glutes.": "e346c3e89054.m4a",
 "Stand tall.": "f263da4bff00.m4a",
 "Fold forward from your hips.": "874e5a441449.m4a",
@@ -582,6 +595,7 @@
 "Straighten your arms behind you.": "26cfa35161be.m4a",
 "Cross your ankle over your knee.": "74c572a1c09b.m4a",
 "Sit up tall.": "99492809842c.m4a",
+"Lie on your back, knees bent, feet flat.": "41bcc8ef4dd3.m4a",
 "Phone connected.": "ce774096cf42.m4a",
 "Trainer connected.": "a26ad8b8dea0.m4a"
 }

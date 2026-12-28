@@ -140,6 +140,8 @@ function handle(events) {
         const avg = Math.round(reps.reduce((a, r) => a + r.score, 0) / reps.length);
         line = line.concat(['Set complete.', avg >= 90 ? 'Excellent form!' : avg >= 75 ? 'Solid work!' : "Let's clean up that form next set."]);
         feedback(`Set complete · form ${avg}`, 'good');
+        const bal = noteBalance();
+        if (bal) { line.push(bal.text); feedback(`Set complete · form ${avg} · ${bal.even ? 'sides even' : bal.weak + ' side ' + Math.round(bal.gap) + '% less range'}`, 'good'); }
         if (pair.linked) pair.h.send({ t: 'done', avg });
       } else line = line.concat(VL.say(e.say));
       voice.say(line, true);
@@ -426,6 +428,25 @@ function checkFraming(now, lm) {
   }
 }
 
+// ---------------------------------------------------------------- left / right balance
+// One-sided sets ("Left side", then "Right side" from the phone): compare the average range of motion.
+// Reps 2+ only (the first often starts from a different spot). Kept for this page session.
+const balanceStore = {};
+function noteBalance() {
+  const side = pair.linked && pair.step && /^(Left|Right) side$/.exec(pair.step.side || '');
+  if (!side) return null;
+  const rs = reps.slice(1).length >= 3 ? reps.slice(1) : reps;
+  let avg = rs.reduce((a, r) => a + (r.range || 0), 0) / rs.length;
+  if (TEST && window.__rangeScale && side[1] === 'Right') avg *= window.__rangeScale; // testing
+  const b = balanceStore[st.ex] = balanceStore[st.ex] || {};
+  b[side[1]] = avg;
+  if (b.Left === undefined || b.Right === undefined) return null;
+  const res = M.balance(b.Left, b.Right);
+  delete balanceStore[st.ex]; // next pair starts fresh
+  if (TEST && res) (window.__said = window.__said || []).push('balance| ' + res.text);
+  return res;
+}
+
 // ---------------------------------------------------------------- effort and pace (moves we don't count)
 // HIIT and warm-ups: coach effort against your own pace earlier in the same interval.
 // Untracked rep moves (Pilates, some strength): coach the rhythm against the move's tempo.
@@ -434,6 +455,11 @@ function activityFor(m) {
   if (m.rest || !m.kind || m.kind === 'ready') return null;
   const hold = !m.repDur && m.a ? M.HoldCheck(m.a) : null; // stretches and breathing: shape and stillness
   if (hold) return { mode: 'hold', m, hold, a: new M.Activity(), el: 0, lastT: 0, said: -1e9, lines: 0 };
+  const base = { m, a: new M.Activity(), el: 0, lastT: 0, said: -1e9, lines: 0, fastN: 0, stillSince: 0, praised: false, flagged: false };
+  // cool-down walk: keep moving, gently
+  if (m.a === 'walkInPlace') return Object.assign(base, { mode: 'walk' });
+  // Pilates timed warm-ups (shoulder rolls, roll-downs, side bends, hip circles): a calm rhythm, at the animation's pace
+  if (m.kind === 'warmup' && m.type === 'pilates' && m.cycle) return Object.assign(base, { mode: 'tempo', m: Object.assign({}, m, { repDur: m.cycle }) });
   if (m.kind === 'cooldown') return null;
   // effort/pace pushing doesn't fit Pilates, so its timed warm-ups are left alone
   const mode = m.repDur ? 'tempo' : (m.type === 'hiit' || (m.kind === 'warmup' && m.type !== 'pilates')) ? 'effort' : null;
@@ -463,6 +489,12 @@ function coachActivity(now, lm, aspect, world) {
   const say = line => { if (quiet || (line === c.last && now - c.said < 12000)) return false; c.said = now; c.last = line; c.lines++; pair.h.send({ t: 'coach', key: c.m.key, parts: VL.say(line) }); if (TEST) (window.__said = window.__said || []).push('coach| ' + line.text); return true; };
   if (c.mode === 'hold') {
     const e = c.hold.push(now, world, lm, aspect);
+    if (!c.inPos && c.hold.inPos(now)) {
+      // the phone waits for this before starting the stretch's clock
+      c.inPos = true; c.el = 0; c.hold.settle(now);
+      pair.h.send({ t: 'inpos', key: c.m.key });
+      if (TEST) (window.__said = window.__said || []).push('inpos');
+    }
     if (!e) { feedback(st.seen ? 'Get into position…' : 'Looking for you…'); return; }
     if (e.type === 'fault' || e.type === 'still') { feedback(e.line.text + '.', 'fix'); say(e.line); }
     else {
@@ -472,6 +504,13 @@ function coachActivity(now, lm, aspect, world) {
     return;
   }
   if (!st.seen) return;
+  if (c.mode === 'walk') {
+    const e = st.energy;
+    feedback(e < .3 ? 'Keep moving gently.' : 'Walking it out.', e < .3 ? 'fix' : 'good');
+    if (e < .3) { c.stillSince = c.stillSince || now; if (now - c.stillSince > 4000 && say(M.ACT.walk)) c.stillSince = 0; }
+    else { c.stillSince = 0; if (!c.praised && el > dur * .4 && say(M.ACT.breathe)) c.praised = true; }
+    return;
+  }
   if (c.mode === 'effort') {
     const e = st.energy;
     if (el > 3) c.peak = Math.max(c.peak, e);

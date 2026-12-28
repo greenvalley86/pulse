@@ -758,7 +758,11 @@
 
   function currentRemaining() { return player.running ? player.endAt - Date.now() : player.remaining; }
   function pause() { if (!player || !player.running) return; player.remaining = Math.max(0, player.endAt - Date.now()); player.running = false; updateToggle(); sendRun(); }
-  function resume() { if (!player || player.running) return; player.endAt = Date.now() + player.remaining; player.running = true; updateToggle(); keepAwake(true); sendRun(); }
+  function resume() {
+    if (!player || player.running) return;
+    const cur = player.steps[player.i];
+    if (player.waitPos || (needsWait(cur) && player.remaining >= cur.dur * 1000 - 500)) player.waitPos = Date.now(); // not started yet
+    player.endAt = Date.now() + player.remaining; player.running = true; updateToggle(); keepAwake(true); sendRun(); }
   function updateToggle() {
     const b = $('[data-p="toggle"]', player.el);
     b.innerHTML = icon(player.running ? 'pause' : 'play');
@@ -809,6 +813,8 @@
     player.events = coachEvents(s);
     // laptop camera: on a move it tracks, the reps it counts drive the step instead of the timer
     Object.assign(player, { tracked: trackable(s), trackCount: 0, trackHalf: 0, advanceAt: 0 });
+    // stretches the camera checks: hold the clock (up to 12 s) until the trainer sees you in position
+    player.waitPos = needsWait(s) ? Date.now() : 0;
     if (player.tracked) player.events = [];
     sendStep(); trainerChip();
     r.breath.classList.toggle('on', !!(s.isReps && s.breath)); r.breath.dataset.h = '';
@@ -881,8 +887,8 @@
       }
     } else {
       r.num.textContent = mmss(rem / 1000);
-      r.num.classList.toggle('sm', rem >= 60000); r.num.classList.remove('withunit');
-      r.unit.textContent = '';
+      r.num.classList.toggle('sm', rem >= 60000); r.num.classList.toggle('withunit', !!player.waitPos);
+      r.unit.textContent = player.waitPos ? 'get in position' : '';
     }
     r.ring.setAttribute('stroke-dashoffset', (276.46 * frac).toFixed(1));
     const elapsed = s.t0 + s.dur * frac;
@@ -898,6 +904,10 @@
       player.endAt = Date.now() + 600000; // the timer waits for the camera's count
       if (player.advanceAt && Date.now() >= player.advanceAt) { player.advanceAt = 0; player.queueVoice = true; goTo(player.i + 1); }
       if (player && !player.finished) updateTimerUI();
+    } else if (player.running && !player.finished && player.waitPos) {
+      player.endAt = Date.now() + player.steps[player.i].dur * 1000;
+      if (Date.now() - player.waitPos > 12000) { player.waitPos = 0; audio.chime(true); } // start anyway
+      updateTimerUI();
     } else if (player.running && !player.finished) {
       let rem = player.endAt - Date.now();
       if (rem <= 0) {
@@ -976,6 +986,7 @@
     return trainer.msg || 'Looking for the trainer…';
   }
   function refreshTrainer() { const h = $('[data-trainer-state]', app); if (h) h.textContent = trainerHint(); if (player) trainerChip(); }
+  function needsWait(s) { return !!(s && !player.tracked && trainer.connected && trainer.tracking && !s.isReps && s.a && window.PulseMotion && PulseMotion.HOLD[s.a]); }
   function trackable(s) { return !!(trainer.connected && trainer.tracking && s && s.isReps && window.PulseMotion && PulseMotion.forAnim(s.a)); }
   function trainerChip() {
     if (!player || !player.r.cam) return;
@@ -990,7 +1001,7 @@
     const ex = s.isReps && window.PulseMotion ? PulseMotion.forAnim(s.a) : null;
     if (trainer.lastKey !== stepKey()) { trainer.prevKey = trainer.lastKey; trainer.lastKey = stepKey(); }
     trainer.j.send({ t: 'step', key: stepKey(), ex, target: s.reps || 0, name: s.n, side: s.sideLabel || '', rest: !s.a, run: player.running,
-      kind: s.kind, type: player.w.type, a: s.a, dur: s.dur, repDur: s.isReps ? s.repDur : 0, alt: s.sideLabel === 'Alternate sides' });
+      kind: s.kind, type: player.w.type, a: s.a, cycle: window.PulseAnims && PulseAnims[s.a] ? PulseAnims[s.a].dur || 3 : 0, dur: s.dur, repDur: s.isReps ? s.repDur : 0, alt: s.sideLabel === 'Alternate sides' });
   }
   function stepKey() { return player.w.id + ':' + player.startedAt + ':' + player.i; }
   function sendRun() { if (trainer.connected && player) trainer.j.send({ t: 'run', on: player.running }); }
@@ -1013,6 +1024,7 @@
     if (m.t === 'hello' || m.t === 'tracking') { trainer.tracking = m.t === 'hello' ? !!m.tracking : !!m.on; refreshTrainer(); retrack(); return; }
     // effort and pace coaching on moves the camera doesn't count: only for the step it was meant for
     // rough count for the interval that just ended: queued after the rest announcement
+    if (m.t === 'inpos') { if (player && player.waitPos && m.key === stepKey()) { player.waitPos = 0; audio.chime(true); } return; }
     if (m.t === 'tally') { if (player && !player.finished && m.key === trainer.prevKey && Array.isArray(m.parts)) voice.say(m.parts.map(String), true); return; }
     if (m.t === 'coach') { if (player && player.running && !player.finished && m.key === stepKey() && Array.isArray(m.parts)) voice.say(m.parts.map(String), true); return; }
     if (!player || !player.tracked || player.finished) return;

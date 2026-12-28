@@ -411,7 +411,7 @@
         if (rep.dur < 800 && count > 1) faults.push({ id: 'tempo.slow_down', text: 'Slow down and control it', pts: 10 });
         const score = Math.max(0, 100 - faults.reduce((a, x) => a + x.pts, 0));
         const say = faults[0] || ex.praise[praiseI++ % ex.praise.length];
-        out.push({ type: 'rep', count, score, faults, say: { id: say.id, text: say.text }, dur: rep.dur, extreme: rep.extreme });
+        out.push({ type: 'rep', count, score, faults, say: { id: say.id, text: say.text }, dur: rep.dur, extreme: rep.extreme, range: Math.abs(rep.extreme - rep.restExtreme) });
         lastRepT = t; restExt = v; rep = newRep(t);
       }
       out.forEach(e => { e.signal = v; });
@@ -497,6 +497,8 @@
   //   period: seconds per cycle of the most-moving point (one arm swing, one knee lift...), or null
   const ACT_PTS = [0, 13, 14, 15, 16, 25, 26, 27, 28];
   const ACT = {
+    walk: { id: 'act.walk', text: 'Keep walking gently.' },
+    breathe: { id: 'act.breathe', text: 'Let your breathing slow down.' },
     pace: { id: 'act.pace', text: 'Pick up the pace!' },
     move: { id: 'act.move', text: 'Keep moving!' },
     energy: { id: 'act.energy', text: 'Great energy, keep it up!' },
@@ -596,14 +598,30 @@
       { id: 'hold.ankle', text: 'Cross your ankle over your knee', bad: m => m.fig4 > 1.3 }] },
     breathingSeated: { faults: [
       { id: 'hold.sit_tall', text: 'Sit up tall', bad: m => m.lean > 30 }] },
-    supineTwist: { faults: [] }, breathingSupine: { faults: [] }
+    supineTwist: { faults: [] }, breathingSupine: { faults: [] },
+    // Pilates warm-up done as a timed move: check the set-up position, it's meant to move gently
+    pelvicTilt: { moving: true, faults: [
+      { id: 'pos.lie', text: 'Lie on your back, knees bent, feet flat', bad: m => m.lean < 55 || m.kneeMin > 135 }] }
   };
-  const HOLD_LINES = { still: { id: 'hold.still', text: 'Stay still and breathe' }, good: { id: 'hold.good', text: 'Good, hold it there' } };
+  // Left vs right on one-sided sets: the average range of motion of each side's reps.
+  // Under 12% apart counts as even; otherwise the gap is rounded down to a bucket for the spoken line.
+  const BAL_BUCKETS = [12, 20, 30, 40, 50];
+  const balLine = (weak, strong, b) => `Your ${weak} side moved about ${b} percent less than your ${strong}.`;
+  const BALANCE = { even: 'Both sides matched nicely.' };
+  function balance(left, right) {
+    if (!(left > 0 && right > 0)) return null;
+    const weak = left < right ? 'left' : 'right', gap = (Math.max(left, right) - Math.min(left, right)) / Math.max(left, right) * 100;
+    if (gap < BAL_BUCKETS[0]) return { even: true, gap, text: BALANCE.even };
+    const b = BAL_BUCKETS.filter(x => x <= gap).pop();
+    return { even: false, gap, weak, text: balLine(weak, weak === 'left' ? 'right' : 'left', b === 12 ? 15 : b) };
+  }
+  const BAL_LINES = [BALANCE.even].concat(...['left', 'right'].map(w => [15, 20, 30, 40, 50].map(b => balLine(w, w === 'left' ? 'right' : 'left', b))));
+  const HOLD_LINES = { still: { id: 'hold.still', text: 'Stay still and breathe' }, good: { id: 'hold.good', text: 'Good, hold it there' }, flow: { id: 'pilates.controlled', text: 'Nice and controlled' } };
   // events: {type:'fault'|'good'|'still', line}
   function HoldCheck(anim) {
     const spec = HOLD[anim];
     if (!spec) return null;
-    const since = {}; let t0 = null, moveSince = 0, motion = 0, prevI = null, prevT = 0, okSince = 0;
+    const since = {}; let inPosSince = 0, t0 = null, moveSince = 0, motion = 0, prevI = null, prevT = 0, okSince = 0;
     function push(t, w, i, aspect) {
       if (t0 === null) t0 = t;
       if (!w || !i || vis(i[P.lHip]) < .5 && vis(i[P.rHip]) < .5) { okSince = 0; return null; }
@@ -614,18 +632,21 @@
         motion += (1 - Math.exp(-(t - prevT) / 600)) * (Math.min(sp, 10) - motion);
       }
       prevI = i.map(p => ({ x: p.x, y: p.y })); prevT = t;
-      if (t - t0 < 5000) return null; // time to get into position
       const m = holdMetrics(w, i, aspect);
+      // in position: every shape check passes (used to start the phone's clock)
+      const fine = spec.faults.every(fl => !fl.bad(m));
+      inPosSince = fine ? (inPosSince || t) : 0;
+      if (t - t0 < 5000) return null; // time to get into position
       for (const fl of spec.faults) {
         if (fl.bad(m)) { since[fl.id] = since[fl.id] || t; if (t - since[fl.id] > 2000) { okSince = 0; return { type: 'fault', line: fl, m }; } }
         else since[fl.id] = 0;
       }
-      if (motion > 1.2) { moveSince = moveSince || t; if (t - moveSince > 3000) { okSince = 0; return { type: 'still', line: HOLD_LINES.still, m }; } }
+      if (!spec.moving && motion > 1.2) { moveSince = moveSince || t; if (t - moveSince > 3000) { okSince = 0; return { type: 'still', line: HOLD_LINES.still, m }; } }
       else moveSince = 0;
       okSince = okSince || t;
-      return t - okSince > 4000 ? { type: 'good', line: HOLD_LINES.good, m } : { type: 'ok', m };
+      return t - okSince > 4000 ? { type: 'good', line: spec.moving ? HOLD_LINES.flow : HOLD_LINES.good, m } : { type: 'ok', m };
     }
-    return { push, get motion() { return motion; } };
+    return { push, get motion() { return motion; }, inPos: t => inPosSince > 0 && t - inPosSince > 1000, settle: t => { t0 = Math.min(t0, t - 3000); } };
   }
 
   // ---------------------------------------------------------------- rough counts (simple HIIT moves)
@@ -713,7 +734,7 @@
   // lines spoken outside the per-exercise rules (status, partial reps, tempo, set summary)
   const FIXED_LINES = ["I can't see you. Step into the frame.", 'Step back so I can see your whole body.',
     "That one didn't count. Use the full range.", "That one didn't count. Go a little deeper.", 'Slow down and control it',
-    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text), Object.values(CAL).map(f => f.text), Object.values(ACT).map(f => f.text), Object.values(TALLY), Object.values(HOLD_LINES).map(f => f.text), [].concat(...Object.values(HOLD).map(h => h.faults.map(f => f.text))));
+    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text), Object.values(CAL).map(f => f.text), Object.values(ACT).map(f => f.text), Object.values(TALLY), Object.values(HOLD_LINES).map(f => f.text), BAL_LINES, [].concat(...Object.values(HOLD).map(h => h.faults.map(f => f.text))));
 
-  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, Calibrator, Activity, ACT, RoughCounter, COUNT, TALLY, HoldCheck, HOLD, holdMetrics, calMap, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
+  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, Calibrator, Activity, ACT, RoughCounter, COUNT, TALLY, HoldCheck, HOLD, holdMetrics, balance, calMap, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
 })(typeof window !== 'undefined' ? window : globalThis);
