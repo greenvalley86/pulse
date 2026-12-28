@@ -18,7 +18,7 @@ function lm(S, side, noise, rnd){
   put(0, S.C, 0);
   return {w, i};
 }
-const tests = [['squat','bandSquat',true],['squat','gentleSquat',true],['gluteBridge','gluteBridge',true],['bicepCurl','bicepCurl',true],['bicepCurl','bicepCurl',false],['reverseLunge','reverseLunge',true],['squat','hipHinge',true],['squat','bentOverRow',true],['bentOverRow','bentOverRow',true],['shoulderPress','shoulderPress',true],['shoulderPress','shoulderPress',false],['wallPushup','wallPushup',true],['bentOverRow','squat',true],['shoulderPress','bicepCurl',false],['wallPushup','squat',true]];
+const tests = [['squat','bandSquat',true],['squat','gentleSquat',true],['gluteBridge','gluteBridge',true],['bicepCurl','bicepCurl',true],['bicepCurl','bicepCurl',false],['reverseLunge','reverseLunge',true],['squat','hipHinge',true],['squat','bentOverRow',true],['bentOverRow','bentOverRow',true],['shoulderPress','shoulderPress',true],['shoulderPress','shoulderPress',false],['wallPushup','wallPushup',true],['bentOverRow','squat',true],['shoulderPress','bicepCurl',false],['wallPushup','squat',true],['bandDeadlift','bandDeadlift',true],['bandChestPress','bandChestPress',true],['calfRaise','calfRaise',true],['sideLyingLegLift','sideLyingLegLift',false],['clamshell','clamshell',false],['birdDog','birdDog',true],['donkeyKick','donkeyKick',true],['fireHydrant','fireHydrant',true],['fireHydrant','fireHydrant',false],['bandDeadlift','squat',true],['calfRaise','squat',true],['birdDog','donkeyKick',true]];
 let out='';
 for (const [key, anim, side] of tests) {
   const A = PulseAnims[anim]; const C = compile(A,'female');

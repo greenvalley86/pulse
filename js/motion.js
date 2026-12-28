@@ -67,6 +67,14 @@
   }
   // upper arm drift away from the torso line (degrees)
   const armDrift = (f, s) => between(sub(S(f, 'el', s), S(f, 'sh', s)), sub(S(f, 'hip', s), S(f, 'sh', s)));
+  // angle between the two thighs (hip abduction for leg lifts, clamshells, fire hydrants)
+  const thighSpread = f => between(sub(f.w[P.lKn], f.w[P.lHip]), sub(f.w[P.rKn], f.w[P.rHip]));
+  const ankleAngle = (f, s) => angle(S(f, 'kn', s), S(f, 'an', s), S(f, 'toe', s));
+  const shoulderAngle = (f, s) => angle(S(f, 'hip', s), S(f, 'sh', s), S(f, 'el', s)); // arm raised forward/overhead
+  // the working leg in one-sided moves: the one whose hip is more open
+  const workSide = f => (hipAngle(f, 'L') >= hipAngle(f, 'R') ? 'L' : 'R');
+  // ...or the one whose knee is lifted higher (world y points down)
+  const liftedSide = f => (f.w[P.lKn].y <= f.w[P.rKn].y ? 'L' : 'R');
   // knees caving in (front view): knee spread / ankle spread in the image
   function kneeSpread(f) {
     const k = Math.abs(f.i[P.lKn].x - f.i[P.rKn].x), a = Math.abs(f.i[P.lAn].x - f.i[P.rAn].x);
@@ -207,6 +215,130 @@
       ],
       peakCue: { id: 'cue.push_away', text: 'Push away' },
       praise: [{ id: 'pushup.strong', text: 'Strong push' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
+    },
+
+    // ---- Strength B
+    bandDeadlift: {
+      name: 'Deadlift', anims: ['bandDeadlift'],
+      ideal: [172, 100],
+      setup: 'Stand side-on to the camera, with your whole body in view.',
+      need: ['sh', 'hip', 'kn'], dir: 'lower', rest: 160, peak: 128, partial: 145,
+      // hip hinge: shoulder-hip-knee closes as you fold forward
+      signal: f => bothSides(f, hipAngle, ['sh', 'hip', 'kn']),
+      track: f => ({ knee: bothSides(f, kneeAngle, ['hip', 'kn', 'an']) }),
+      // a hinge, not a squat: hips go back with a soft knee; finish tall by squeezing the glutes (NSCA/ACE coaching cues)
+      judge: r => [
+        r.min.knee < 125 && { id: 'deadlift.hips_back', text: 'Push your hips back, less knee bend', pts: 20 },
+        r.restExtreme < 162 && { id: 'deadlift.stand_tall', text: 'Squeeze your glutes and stand tall at the top', pts: 10 }
+      ],
+      peakCue: { id: 'cue.drive_hips', text: 'Drive your hips forward' },
+      praise: [{ id: 'deadlift.strong', text: 'Strong hinge' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
+    },
+    bandChestPress: {
+      name: 'Chest press', anims: ['bandChestPress'],
+      ideal: [80, 170],
+      setup: 'Stand side-on to the camera, with your arms and hips in view.',
+      need: ['sh', 'el', 'wr'], dir: 'higher', rest: 110, peak: 148, partial: 130,
+      signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
+      track: f => ({ lean: torsoLean(f) }),
+      judge: r => [
+        r.extreme < 158 && { id: 'chest.press_out', text: 'Press all the way out', pts: 15 },
+        r.max.lean - r.min.lean > 10 && { id: 'chest.still', text: 'Keep your torso still', pts: 15 }
+      ],
+      peakCue: { id: 'cue.control_back', text: 'Control it back' },
+      praise: [{ id: 'chest.strong', text: 'Strong press' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
+    },
+    calfRaise: {
+      name: 'Calf raise', anims: ['calfRaise'],
+      ideal: [90, 135],
+      setup: 'Stand side-on to the camera, with your feet clearly in view.',
+      need: ['kn', 'an', 'toe'], dir: 'higher', rest: 100, peak: 116, partial: 107,
+      // ankle angle (knee-ankle-toe) opens as the heel lifts; foot points are the noisiest, so rules stay loose
+      signal: f => bothSides(f, ankleAngle, ['kn', 'an', 'toe']),
+      track: f => ({ knee: bothSides(f, kneeAngle, ['hip', 'kn', 'an']) }),
+      judge: r => [
+        r.extreme < 124 && { id: 'calf.higher', text: 'Rise higher onto your toes', pts: 15 },
+        r.min.knee < 155 && { id: 'calf.straight', text: 'Keep your legs straight', pts: 10 }
+      ],
+      peakCue: { id: 'cue.lower_slowly', text: 'Lower slowly' },
+      praise: [{ id: 'calf.strong', text: 'Nice and high' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
+    },
+
+    // ---- Pilates
+    sideLyingLegLift: {
+      name: 'Side-lying leg lift', anims: ['sideLyingLegLift'],
+      ideal: [5, 40],
+      setup: 'Lie on your side facing the camera, with your whole body in view. Put the camera low.',
+      need: ['hip', 'kn', 'an'], dir: 'higher', rest: 14, peak: 27, partial: 20,
+      signal: thighSpread,
+      track: f => ({ knee: Math.min(kneeAngle(f, 'L'), kneeAngle(f, 'R')) }),
+      // lift with a long top leg, hips stacked (no rolling back); height matters less than control
+      judge: r => [
+        r.min.knee < 150 && { id: 'leglift.long', text: 'Keep your top leg long', pts: 15 },
+        r.extreme < 30 && { id: 'leglift.higher', text: 'Lift a little higher', pts: 10 }
+      ],
+      peakCue: { id: 'cue.lower_slowly', text: 'Lower slowly' },
+      praise: [{ id: 'pilates.controlled', text: 'Nice and controlled' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
+    },
+    clamshell: {
+      name: 'Clamshell', anims: ['clamshell'],
+      ideal: [5, 38],
+      setup: 'Lie on your side facing the camera, knees bent, with your whole body in view. Put the camera low.',
+      need: ['hip', 'kn', 'an'], dir: 'higher', rest: 12, peak: 24, partial: 18,
+      signal: thighSpread,
+      // feet stay together while the top knee opens
+      track: f => { const a = len(sub(f.w[P.lAn], f.w[P.rAn])), th = len(sub(f.w[P.lKn], f.w[P.lHip])) || 1; return { feet: a / th }; },
+      judge: r => [
+        r.max.feet > .45 && { id: 'clam.feet', text: 'Keep your feet together', pts: 15 },
+        r.extreme < 28 && { id: 'clam.open', text: 'Open your knee a little wider', pts: 10 }
+      ],
+      peakCue: { id: 'cue.squeeze', text: 'Squeeze' },
+      praise: [{ id: 'pilates.controlled', text: 'Nice and controlled' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
+    },
+    birdDog: {
+      name: 'Bird dog', anims: ['birdDog'],
+      ideal: [95, 172],
+      setup: 'Get on all fours side-on to the camera, with your whole body in view.',
+      need: ['sh', 'hip', 'kn'], dir: 'higher', rest: 125, peak: 152, partial: 138,
+      // the reaching leg opens at the hip; each side counts as one rep
+      signal: f => Math.max(hipAngle(f, 'L'), hipAngle(f, 'R')),
+      track: f => ({ hipL: hipAngle(f, 'L'), hipR: hipAngle(f, 'R'), armL: shoulderAngle(f, 'L'), armR: shoulderAngle(f, 'R') }),
+      // opposite arm reaches long with the leg (the arm on the other side from the leg that moved)
+      judge: r => [
+        r.max[r.max.hipL > r.max.hipR ? 'armR' : 'armL'] < 135 && { id: 'birddog.arm', text: 'Reach your opposite arm long too', pts: 15 },
+        r.extreme < 160 && { id: 'birddog.long', text: 'Reach your leg long behind you', pts: 10 }
+      ],
+      peakCue: { id: 'cue.hold_still', text: 'Hold it steady' },
+      praise: [{ id: 'pilates.controlled', text: 'Nice and controlled' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
+    },
+    donkeyKick: {
+      name: 'Donkey kick', anims: ['donkeyKick'],
+      ideal: [95, 168],
+      setup: 'Get on all fours side-on to the camera, with your whole body in view.',
+      need: ['sh', 'hip', 'kn'], dir: 'higher', rest: 120, peak: 148, partial: 134,
+      signal: f => Math.max(hipAngle(f, 'L'), hipAngle(f, 'R')),
+      track: f => ({ knee: kneeAngle(f, workSide(f)) }),
+      // lift the bent leg until the thigh is in line with the back, knee stays at about 90 degrees
+      judge: r => [
+        r.max.knee > 135 && { id: 'donkey.knee', text: 'Keep your knee bent', pts: 15 },
+        r.extreme < 158 && { id: 'donkey.higher', text: 'Lift until your thigh is level with your back', pts: 10 }
+      ],
+      peakCue: { id: 'cue.squeeze', text: 'Squeeze' },
+      praise: [{ id: 'pilates.controlled', text: 'Nice and controlled' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
+    },
+    fireHydrant: {
+      name: 'Fire hydrant', anims: ['fireHydrant'],
+      ideal: [5, 50],
+      setup: 'Get on all fours facing the camera, with your whole body in view.',
+      need: ['hip', 'kn'], dir: 'higher', rest: 15, peak: 30, partial: 22,
+      signal: thighSpread,
+      track: f => ({ knee: kneeAngle(f, liftedSide(f)) }),
+      judge: r => [
+        r.max.knee > 150 && { id: 'hydrant.knee', text: 'Keep your knee bent', pts: 15 },
+        r.extreme < 38 && { id: 'hydrant.higher', text: 'Lift your knee a little higher', pts: 10 }
+      ],
+      peakCue: { id: 'cue.lower_slowly', text: 'Lower slowly' },
+      praise: [{ id: 'pilates.controlled', text: 'Nice and controlled' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
     }
   };
   // which tracker handles an app animation id

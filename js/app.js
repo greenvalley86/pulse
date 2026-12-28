@@ -496,7 +496,7 @@
       <div class="group glass">
         <div class="cell"><div><div class="lbl">Trainer</div><div class="hint" data-trainer-state>${esc(trainerHint())}</div></div>${st.trainerCode ? '<button class="btn-mini press" data-pair="off">Unpair</button>' : '<button class="btn-mini press" data-pair="on">Pair</button>'}</div>
       </div>
-      <p class="group-foot">Open ${esc(trainerUrl())} on a laptop or a spare phone and tap Pair phone. Its camera counts your reps and checks your form on squats, glute bridges, curls, lunges, rows, shoulder presses and wall push-ups. Your phone speaks the feedback and moves on when the set is done. The video never leaves that device.</p>
+      <p class="group-foot">Open ${esc(trainerUrl())} on a laptop or a spare phone and tap Pair phone. Its camera counts your reps and checks your form on most strength moves and several Pilates moves. Your phone speaks the feedback and moves on when the set is done. The video never leaves that device.</p>
       <div class="group-h">Backup</div>
       <div class="group glass">
         <button class="cell press" data-export style="width:100%;text-align:left"><div><div class="lbl">Export backup</div><div class="hint">${state.lastBackup ? 'Last backup ' + new Date(state.lastBackup).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Never backed up'}</div></div><span class="cell-ic">${icon('share')}</span></button>

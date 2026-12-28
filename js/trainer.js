@@ -7,7 +7,12 @@
 const M = window.PulseMotion;
 const MP_VERSION = '0.10.21';
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
-const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
+const MODELS = {
+  full: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task',
+  lite: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'
+};
+// which model and processor are running (GPU = graphics chip, fast; CPU = fallback, much slower)
+const model = { kind: 'full', delegate: '', slowSince: 0, switching: false };
 
 const $ = s => document.querySelector(s);
 const video = $('#video'), canvas = $('#overlay'), ctx = canvas.getContext('2d');
@@ -172,7 +177,7 @@ function draw(lm) {
   // live value of the joint being tracked
   const sig = calib ? calib.signal : tracker.raw; // the real measured angle (not the calibrated scale)
   if (sig !== null) {
-    const key = { squat: [25, 26], reverseLunge: [25, 26], gluteBridge: [23, 24], bicepCurl: [13, 14], bentOverRow: [13, 14], shoulderPress: [13, 14], wallPushup: [13, 14] }[st.ex];
+    const key = { squat: [25, 26], reverseLunge: [25, 26], gluteBridge: [23, 24], bicepCurl: [13, 14], bentOverRow: [13, 14], shoulderPress: [13, 14], wallPushup: [13, 14], bandChestPress: [13, 14], calfRaise: [27, 28], clamshell: [25, 26], fireHydrant: [25, 26] }[st.ex] || [23, 24];
     const p = (lm[key[0]].visibility || 1) >= (lm[key[1]].visibility || 1) ? lm[key[0]] : lm[key[1]];
     ctx.font = `700 ${Math.round(W / 40)}px ui-rounded, -apple-system, sans-serif`;
     ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(42,18,32,.6)'; ctx.lineWidth = 4;
@@ -188,13 +193,31 @@ function fit() {
 window.addEventListener('resize', fit);
 
 // ---------------------------------------------------------------- MediaPipe
-async function loadModel() {
-  $('#loadNote').textContent = 'Loading the body-tracking model (about 9 MB, first time only)…';
-  const { PoseLandmarker, FilesetResolver } = await import(`${MP_URL}/vision_bundle.mjs`);
-  const fileset = await FilesetResolver.forVisionTasks(`${MP_URL}/wasm`);
-  const opts = d => ({ baseOptions: { modelAssetPath: MODEL_URL, delegate: d }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5 });
-  try { landmarker = await PoseLandmarker.createFromOptions(fileset, opts('GPU')); }
-  catch (e) { landmarker = await PoseLandmarker.createFromOptions(fileset, opts('CPU')); } // no WebGL: slower but works
+let mpLib = null;
+async function loadModel(kind) {
+  model.kind = kind || model.kind;
+  if (!landmarker) $('#loadNote').textContent = 'Loading the body-tracking model (about 9 MB, first time only)…';
+  if (!mpLib) {
+    const { PoseLandmarker, FilesetResolver } = await import(`${MP_URL}/vision_bundle.mjs`);
+    mpLib = { PoseLandmarker, fileset: await FilesetResolver.forVisionTasks(`${MP_URL}/wasm`) };
+  }
+  const opts = d => ({ baseOptions: { modelAssetPath: MODELS[model.kind], delegate: d }, runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5 });
+  let lm;
+  try { lm = await mpLib.PoseLandmarker.createFromOptions(mpLib.fileset, opts('GPU')); model.delegate = 'GPU'; }
+  catch (e) { lm = await mpLib.PoseLandmarker.createFromOptions(mpLib.fileset, opts('CPU')); model.delegate = 'CPU'; } // no WebGL: slower but works
+  const old = landmarker; landmarker = lm;
+  if (old) try { old.close(); } catch (e) { /* gone */ }
+}
+// Too slow to count reliably (under ~12 fps for 4 s): switch to the lighter model, retrying the graphics chip
+async function checkSpeed(now) {
+  if (SIM || model.switching || model.kind === 'lite') return;
+  if (fps >= 12) { model.slowSince = 0; return; }
+  if (!model.slowSince) { model.slowSince = now; return; }
+  if (now - model.slowSince < 4000) return;
+  model.switching = true;
+  try { await loadModel('lite'); lastVideoT = -1; feedback('Switched to the faster tracking model for this device.'); }
+  catch (e) { /* keep the current one */ }
+  model.switching = false; model.slowSince = 0;
 }
 
 // ---------------------------------------------------------------- camera
@@ -290,7 +313,15 @@ function loop() {
   if (SIM) { const r = simFrame(now); lm = r.i; world = r.w; }
   else if (video.readyState >= 2 && video.currentTime !== lastVideoT) {
     lastVideoT = video.currentTime;
-    const res = landmarker.detectForVideo(video, now);
+    let res;
+    try { res = model.switching ? null : landmarker.detectForVideo(video, now); }
+    catch (e) {
+      // the tracking engine failed (seen when the graphics chip isn't available): show it, keep the page alive
+      status('Tracking error · ' + model.delegate, 'bad');
+      if (!model.failed) { model.failed = true; console.error(e); }
+      raf(loop); return;
+    }
+    if (!res) { raf(loop); return; }
     lm = res.landmarks && res.landmarks[0] || null; world = res.worldLandmarks && res.worldLandmarks[0] || null;
     if (world && lm) world.forEach((p, k) => { p.visibility = lm[k].visibility; });
   } else { raf(loop); return; }
@@ -303,7 +334,9 @@ function loop() {
   // paired: only count while the phone is on a move we track, and not paused
   if (!pair.linked || (pair.tracked && pair.run)) handle(tracker.push(now, world, lm, (video.videoWidth || 16) / (video.videoHeight || 9)));
   draw(lm);
-  fpsN++; if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; status(lm ? `Tracking · ${Math.round(fps)} fps` : 'Looking for you…', lm ? 'live' : 'warn'); }
+  fpsN++; if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; checkSpeed(now);
+    const info = SIM ? '' : ` · ${model.delegate}${model.kind === 'lite' ? ' lite' : ''}`;
+    status(lm ? `Tracking · ${Math.round(fps)} fps${info}` : `Looking for you…${info}`, lm ? 'live' : 'warn'); }
   raf(loop);
 }
 
