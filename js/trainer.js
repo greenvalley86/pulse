@@ -1,6 +1,8 @@
 /* PULSE Supervised Trainer (laptop side): camera -> MediaPipe Pose -> PulseMotion -> feedback.
-   Phase 1 runs on its own; pairing with the phone comes next.
-   ?sim=squat (or gluteBridge, bicepCurl, reverseLunge) drives everything from the animated
+   On its own it counts and speaks here. Paired with the phone (js/link.js), the phone runs the workout:
+   it tells the trainer which move is on, and the trainer sends back rep counts and feedback lines for the
+   phone to speak. ?code=123456 starts pairing with a fixed code (testing).
+   ?sim=squat (or any key of PulseMotion.EX) drives everything from the animated
    figure instead of the camera, for testing without a person in front of the laptop. */
 const M = window.PulseMotion;
 const MP_VERSION = '0.10.21';
@@ -16,27 +18,40 @@ const TEST = !!params.get('timer');
 const raf = TEST ? (cb => setTimeout(() => cb(performance.now()), 33)) : cb => requestAnimationFrame(cb);
 
 const store = (() => { try { return JSON.parse(localStorage.getItem('pulse.trainer')) || {}; } catch (e) { return {}; } })();
-const st = { ex: store.ex || SIM || 'squat', target: store.target || 12, voice: store.voice !== false, skel: store.skel !== false };
+const st = { ex: store.ex || SIM || 'squat', target: store.target || 12, voice: store.voice !== false, skel: store.skel !== false, pair: !!store.pair, code: store.code || '', cam: store.cam || '' };
 const persist = () => { try { localStorage.setItem('pulse.trainer', JSON.stringify(st)); } catch (e) { /* ignore */ } };
 
 let tracker = new M.Tracker(st.ex), landmarker = null, running = false, lastVideoT = -1;
+// phone pairing: linked = a phone is connected; step = the phone's current step; tracked = it's a move we count
+const pair = { h: null, linked: false, step: null, run: true, tracked: false };
+// framing helper: right after the camera starts, coach the person into a good spot before counting matters
+const frame = { on: false, goodSince: 0, lastSaid: 0, lastId: '', res: null };
 let reps = [], lastLm = null, fps = 0, fpsT = performance.now(), fpsN = 0, setDone = false;
 
 // ---------------------------------------------------------------- voice
-// Every line carries an id so recorded clips (ElevenLabs) can replace text-to-speech later.
-const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+// Lines are PulseVoice.L parts. While a phone is paired they go to the phone instead (local = speak here anyway).
+const VL = window.PulseVoice.L;
 const voice = {
-  v: null,
+  v: null, ctx: null,
+  // recorded coach voice: needs an AudioContext, created on the Start tap
+  unlock() {
+    try { if (!this.ctx) { const C = window.AudioContext || window.webkitAudioContext; this.ctx = new C(); window.PulseVoice.useContext(this.ctx); } this.ctx.resume(); } catch (e) { /* no audio */ }
+  },
   pick() {
     if (this.v || !('speechSynthesis' in window)) return this.v;
     const vs = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
     this.v = vs.find(v => /premium|enhanced/i.test(v.name)) || vs.find(v => /samantha|ava|allison|serena|karen|google us english/i.test(v.name)) || vs[0] || null;
     return this.v;
   },
-  say(lines, urgent) {
-    if (!st.voice || !('speechSynthesis' in window)) return;
-    const text = lines.map(l => l.text).join('. ');
-    if (TEST) { (window.__said = window.__said || []).push(lines.map(l => l.id).join('+') + ' | ' + text); return; }
+  // parts: a line from PulseVoice.L. Recorded clips when every part has one, else the system voice.
+  say(parts, urgent, local) {
+    const PV = window.PulseVoice, text = parts.join(' ');
+    if (pair.linked && !local) { pair.h.send({ t: 'say', parts, urgent: !!urgent }); if (TEST) (window.__said = window.__said || []).push('phone| ' + text); return; }
+    if (!st.voice) return;
+    if (TEST) { (window.__said = window.__said || []).push((PV.has(parts) ? 'clip | ' : 'tts  | ') + text); return; }
+    if (PV.has(parts)) { if ('speechSynthesis' in window) speechSynthesis.cancel(); PV.play(parts, false); return; } // newest line cuts in
+    if (!('speechSynthesis' in window)) return;
+    PV.stop();
     try {
       if (urgent || speechSynthesis.speaking) speechSynthesis.cancel(); // real-time: newest line wins
       const u = new SpeechSynthesisUtterance(text); const v = this.pick(); if (v) u.voice = v; u.rate = 1.08;
@@ -76,38 +91,44 @@ function status(text, kind) { const el = $('#status'); el.textContent = text; el
 function resetSet(announce) {
   tracker = new M.Tracker(st.ex); reps = []; setDone = false; updateCount();
   feedback('Feedback appears here as you move.');
-  if (announce && running) voice.say([{ id: 'set.start', text: `Let's go. ${NUM[st.target] || st.target} ${M.EX[st.ex].name.toLowerCase()}s` }], true);
+  if (announce && running) voice.say(VL.setStart(M.EX[st.ex].name, st.target), true);
 }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.ex) { st.ex = b.dataset.ex; persist(); renderPicker(); resetSet(true); }
+  if (b.dataset.ex && pair.linked && pair.step) return; // the phone picks the move
+  if (b.dataset.ex) { st.ex = b.dataset.ex; persist(); renderPicker(); resetSet(true); if (running) startFraming(); }
   else if (b.dataset.t) { st.target = +b.dataset.t; persist(); renderPicker(); }
-  else if (b.id === 'voiceSw') { st.voice = !st.voice; persist(); renderPicker(); if (!st.voice) speechSynthesis.cancel(); }
+  else if (b.id === 'voiceSw') { st.voice = !st.voice; persist(); renderPicker(); if (!st.voice) { speechSynthesis.cancel(); window.PulseVoice.stop(); } }
   else if (b.id === 'skelSw') { st.skel = !st.skel; persist(); renderPicker(); }
   else if (b.id === 'resetBtn') resetSet(true);
   else if (b.id === 'startCam') start();
+  else if (b.id === 'stopCam') stop();
+  else if (b.id === 'frameBtn' && running) startFraming();
+  else if (b.id === 'pairBtn') { voice.unlock(); pair.h ? stopPairing() : startPairing(); }
 });
 
 // ---------------------------------------------------------------- events from the tracker
 function handle(events) {
   for (const e of events) {
-    if (e.type === 'peak') { if (e.say) voice.say([e.say]); }
+    if (e.type === 'peak') { if (pair.linked) pair.h.send({ t: 'peak' }); if (e.say) voice.say(VL.say(e.say)); }
     else if (e.type === 'rep') {
       reps.push(e); updateCount();
+      if (pair.linked) pair.h.send({ t: 'rep', count: e.count, score: e.score, good: !e.faults.length });
       const good = !e.faults.length;
       feedback(e.say.text, good ? 'good' : 'fix');
       flash(String(e.count), good ? 'good' : 'fix');
-      const lines = [{ id: 'count.' + e.count, text: NUM[e.count] || String(e.count) }];
+      let line = VL.count(e.count);
       if (e.count >= st.target && !setDone) {
         setDone = true;
         const avg = Math.round(reps.reduce((a, r) => a + r.score, 0) / reps.length);
-        lines.push({ id: 'set.complete', text: avg >= 90 ? 'Set complete. Excellent form!' : avg >= 75 ? 'Set complete. Solid work!' : 'Set complete. Let\'s clean up that form next set.' });
+        line = line.concat(['Set complete.', avg >= 90 ? 'Excellent form!' : avg >= 75 ? 'Solid work!' : "Let's clean up that form next set."]);
         feedback(`Set complete · form ${avg}`, 'good');
-      } else lines.push(e.say);
-      voice.say(lines, true);
-    } else if (e.type === 'partial') { feedback(e.say.text, 'fix'); flash('✕', 'fix'); voice.say([e.say], true); }
-    else if (e.type === 'status') { feedback(e.say.text, 'fix'); voice.say([e.say]); }
+        if (pair.linked) pair.h.send({ t: 'done', avg });
+      } else line = line.concat(VL.say(e.say));
+      voice.say(line, true);
+    } else if (e.type === 'partial') { feedback(e.say.text, 'fix'); flash('✕', 'fix'); voice.say(VL.say(e.say), true); }
+    else if (e.type === 'status') { if (frame.on) continue; feedback(e.say.text, 'fix'); voice.say(VL.say(e.say)); }
   }
 }
 
@@ -115,8 +136,16 @@ function handle(events) {
 function draw(lm) {
   const W = canvas.width, H = canvas.height;
   ctx.clearRect(0, 0, W, H);
+  if (frame.on && frame.res && frame.res.box) {
+    // dashed box around the body: coral while adjusting, green when it's right
+    const b = frame.res.box, pad = .03, x0 = mirror ? 1 - b.x1 : b.x0, x1 = mirror ? 1 - b.x0 : b.x1;
+    ctx.save(); ctx.setLineDash([12, 10]); ctx.lineWidth = Math.max(3, W / 300);
+    ctx.strokeStyle = frame.res.ok ? '#3DDC84' : '#FF8A65';
+    ctx.strokeRect((x0 - pad) * W, (b.y0 - pad) * H, (x1 - x0 + 2 * pad) * W, (b.y1 - b.y0 + 2 * pad) * H);
+    ctx.restore();
+  }
   if (!lm || !st.skel) return;
-  const X = p => (1 - p.x) * W, Y = p => p.y * H; // mirrored, like a selfie view
+  const X = p => (mirror ? 1 - p.x : p.x) * W, Y = p => p.y * H; // selfie cameras are shown mirrored
   const ok = p => p && (p.visibility === undefined || p.visibility > .45);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.lineWidth = Math.max(3, W / 260);
@@ -132,7 +161,7 @@ function draw(lm) {
   // live value of the joint being tracked
   const sig = tracker.signal;
   if (sig !== null) {
-    const key = { squat: [25, 26], reverseLunge: [25, 26], gluteBridge: [23, 24], bicepCurl: [13, 14] }[st.ex];
+    const key = { squat: [25, 26], reverseLunge: [25, 26], gluteBridge: [23, 24], bicepCurl: [13, 14], bentOverRow: [13, 14], shoulderPress: [13, 14], wallPushup: [13, 14] }[st.ex];
     const p = (lm[key[0]].visibility || 1) >= (lm[key[1]].visibility || 1) ? lm[key[0]] : lm[key[1]];
     ctx.font = `700 ${Math.round(W / 40)}px ui-rounded, -apple-system, sans-serif`;
     ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(42,18,32,.6)'; ctx.lineWidth = 4;
@@ -157,21 +186,65 @@ async function loadModel() {
   catch (e) { landmarker = await PoseLandmarker.createFromOptions(fileset, opts('CPU')); } // no WebGL: slower but works
 }
 
+// ---------------------------------------------------------------- camera
+// On a phone used as the trainer camera, the back ultra-wide lens fits a whole body from closest up.
+const MOBILE = /iPhone|iPad|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+let stream = null, mirror = true, wakeLock = null;
+const isBack = (track, label) => (track && track.getSettings && track.getSettings().facingMode === 'environment') || /back|rear|environment/i.test(label || '');
+async function openCamera(id) {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: Object.assign(id ? { deviceId: { exact: id } } : { facingMode: MOBILE ? 'environment' : 'user' }, size), audio: false });
+  } catch (e) {
+    if (!id || e.name === 'NotAllowedError') throw e;
+    stream = await navigator.mediaDevices.getUserMedia({ video: size, audio: false }); // saved camera is gone
+  }
+  const track = stream.getVideoTracks()[0];
+  mirror = !isBack(track, track.label); // selfie cameras show mirrored, like a mirror
+  $('#stage').classList.toggle('nomirror', !mirror);
+  video.srcObject = stream; await video.play();
+  $('#stage').style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+  fit();
+  return track;
+}
+// camera list (names only appear once the camera is allowed)
+async function listCameras(current) {
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const curId = current && current.getSettings ? current.getSettings().deviceId : '';
+  $('#camSel').innerHTML = cams.map((c, k) => `<option value="${c.deviceId}" ${c.deviceId === curId ? 'selected' : ''}>${(c.label || 'Camera ' + (k + 1)).replace(/[<>&]/g, '')}</option>`).join('');
+  $('#camCell').hidden = cams.length < 2;
+  return cams;
+}
+async function switchCamera(id) {
+  try { const track = await openCamera(id); st.cam = id; persist(); await listCameras(track); lastVideoT = -1; }
+  catch (e) { feedback('Could not switch camera: ' + (e.message || e), 'fix'); }
+}
+
 async function start() {
   const btn = $('#startCam'); btn.disabled = true; btn.textContent = 'Starting…';
+  voice.unlock(); // inside the tap, so the browser allows audio
+  await window.PulseVoice.init();
   try {
     if (SIM) { await startSim(); }
     else {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
-      video.srcObject = stream; await video.play();
-      document.getElementById('stage').style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
-      await loadModel();
+      let track = await openCamera(st.cam);
+      const cams = await listCameras(track);
+      // first time on a phone: pick the back ultra-wide lens if there is one
+      const uw = cams.find(c => /ultra ?wide/i.test(c.label));
+      if (MOBILE && !st.cam && uw && track.getSettings().deviceId !== uw.deviceId) { track = await openCamera(uw.deviceId); st.cam = uw.deviceId; persist(); await listCameras(track); }
+      if (!landmarker) await loadModel();
     }
     $('#empty').style.display = 'none';
-    running = true; fit(); status('Tracking', 'live');
-    voice.say([{ id: 'session.start', text: `I can see you. ${M.EX[st.ex].setup.split('.')[0]}.` }], true);
+    $('#stopCam').hidden = false; $('#frameBtn').hidden = false;
+    $('#stage').classList.add('on');
+    running = true; lastVideoT = -1; fit(); status('Tracking', 'live');
+    if (pair.linked) pair.h.send({ t: 'tracking', on: true });
+    pairUI();
+    voice.say(VL.seeYou(M.EX[st.ex].setup), true);
+    startFraming();
     raf(loop);
-    try { await navigator.wakeLock.request('screen'); } catch (e) { /* not supported */ }
+    try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* not supported */ }
   } catch (err) {
     btn.disabled = false; btn.textContent = 'Try again';
     $('#loadNote').textContent = err && err.name === 'NotAllowedError'
@@ -179,6 +252,23 @@ async function start() {
       : 'Could not start: ' + (err && err.message ? err.message : err);
     status('Not running', 'bad');
   }
+}
+function stop() {
+  running = false;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  video.srcObject = null; sim = null;
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const btn = $('#startCam'); btn.disabled = false; btn.textContent = 'Start camera';
+  $('#loadNote').textContent = 'Camera off.';
+  $('#empty').style.display = ''; $('#stopCam').hidden = true; $('#frameBtn').hidden = true;
+  frame.on = false; $('#frameTip').hidden = true;
+  $('#stage').classList.remove('on');
+  status('Camera off', '');
+  if (pair.linked) pair.h.send({ t: 'tracking', on: false }); // the phone goes back to its timer
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  window.PulseVoice.stop();
+  pairUI();
 }
 
 function loop() {
@@ -193,7 +283,9 @@ function loop() {
     if (world && lm) world.forEach((p, k) => { p.visibility = lm[k].visibility; });
   } else { raf(loop); return; }
   lastLm = lm;
-  handle(tracker.push(now, world, lm, (video.videoWidth || 16) / (video.videoHeight || 9)));
+  if (frame.on) checkFraming(now, lm);
+  // paired: only count while the phone is on a move we track, and not paused
+  if (!pair.linked || (pair.tracked && pair.run)) handle(tracker.push(now, world, lm, (video.videoWidth || 16) / (video.videoHeight || 9)));
   draw(lm);
   fpsN++; if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; status(lm ? `Tracking · ${Math.round(fps)} fps` : 'Looking for you…', lm ? 'live' : 'warn'); }
   raf(loop);
@@ -204,7 +296,7 @@ let sim = null;
 async function startSim() {
   const load = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
   await load('js/figure.js'); await load('js/poses.js');
-  const anim = { squat: 'bandSquat', gluteBridge: 'gluteBridge', bicepCurl: 'bicepCurl', reverseLunge: 'reverseLunge' }[st.ex];
+  const anim = M.EX[st.ex].anims[0];
   sim = { C: window.PulseFigure.compile(window.PulseAnims[anim], 'female'), dur: window.PulseAnims[anim].dur || 3, t0: performance.now() };
 }
 function simFrame(now) {
@@ -221,6 +313,95 @@ function simFrame(now) {
   return { w, i };
 }
 
+// ---------------------------------------------------------------- framing helper
+function startFraming() {
+  Object.assign(frame, { on: true, goodSince: 0, lastSaid: performance.now(), lastId: '', res: null }); // let "I can see you" finish first
+  const tip = $('#frameTip'); tip.hidden = false; tip.className = 't-frame'; tip.textContent = 'Finding the best spot…';
+}
+function checkFraming(now, lm) {
+  const r = frame.res = M.framing(lm, st.ex), tip = $('#frameTip');
+  tip.textContent = r.ok ? 'Perfect. Stay right there.' : r.say.text.replace(/\.$/, '');
+  tip.className = 't-frame ' + (r.ok ? 'good' : '');
+  if (r.ok) {
+    if (!frame.goodSince) frame.goodSince = now;
+    if (now - frame.goodSince > 1500) { // held a good spot: done
+      frame.on = false; voice.say(VL.say(r.say), true, true);
+      setTimeout(() => { if (!frame.on) tip.hidden = true; }, 1800);
+    }
+    return;
+  }
+  frame.goodSince = 0;
+  // speak a new instruction after 2.5 s, repeat the same one every 6 s
+  if ((r.say.id !== frame.lastId && now - frame.lastSaid > 2500) || now - frame.lastSaid > 6000) {
+    frame.lastSaid = now; frame.lastId = r.say.id; voice.say(VL.say(r.say), false, true);
+  }
+}
+
+// ---------------------------------------------------------------- phone pairing
+function pairUI() {
+  const s = $('#pairState'), code = $('#pairCode'), note = $('#pairNote'), btn = $('#pairBtn');
+  btn.textContent = pair.h ? 'Unpair' : 'Pair phone';
+  code.hidden = !pair.h || pair.linked;
+  if (pair.h) code.textContent = pair.h.code.replace(/(\d{3})(\d{3})/, '$1 $2');
+  if (!pair.h) {
+    s.textContent = 'Not paired'; s.className = 't-pair-state';
+    note.textContent = 'Pair your phone and it runs the workout: it speaks this feedback and moves on when your set is done.';
+  } else if (!pair.linked) {
+    s.textContent = pair.h.online ? 'Waiting for your phone…' : 'Connecting…'; s.className = 't-pair-state ' + (pair.h.online ? '' : 'warn');
+    note.textContent = 'On your phone, open PULSE → Settings → Camera trainer → Pair, and enter this code.';
+  } else {
+    s.textContent = 'Phone connected'; s.className = 't-pair-state live';
+    const m = pair.step;
+    note.textContent = !m ? 'Start a workout on your phone. I count the moves I can track and your phone speaks the feedback.'
+      : pair.tracked ? `Counting ${m.name.toLowerCase()} for your phone${pair.run ? '' : ' (paused)'}.`
+      : `Your phone is on ${m.rest ? 'a rest' : m.name}. I'll count the next move I can track.`;
+    if (!running && m) note.textContent += ' Start the camera to begin.';
+  }
+  $('#exPick').classList.toggle('locked', pair.linked && !!pair.step);
+}
+function startPairing() {
+  if (pair.h) return;
+  pair.h = window.PulseLink.host({
+    code: params.get('code') || st.code,
+    onCode: c => { st.code = c; persist(); pairUI(); },
+    onConnect: () => {
+      pair.linked = true; pair.step = null; pair.tracked = false; pairUI();
+      pair.h.send({ t: 'hello', v: 1, tracking: running });
+      voice.say(VL.phoneLinked(), true, true);
+    },
+    onMessage: onPhone,
+    onClose: () => {
+      pair.linked = false; pair.step = null; pair.tracked = false; pairUI();
+      feedback('Phone disconnected. Counting here on the laptop.', 'fix');
+    },
+    onError: () => pairUI()
+  });
+  st.pair = true; persist(); pairUI();
+}
+function stopPairing() {
+  if (pair.h) pair.h.close();
+  pair.h = null; pair.linked = false; pair.step = null; pair.tracked = false;
+  st.pair = false; persist(); pairUI();
+}
+// messages from the phone: {t:'step', key, ex, target, name, side, rest, run}  {t:'run', on}  {t:'end'}
+function onPhone(m) {
+  if (m.t === 'step') {
+    const same = pair.step && pair.step.key === m.key;
+    pair.step = m; pair.run = m.run !== false;
+    pair.tracked = !!(m.ex && M.EX[m.ex]);
+    if (pair.tracked && !same) {
+      st.ex = m.ex; st.target = m.target || st.target; renderPicker(); resetSet(false);
+      feedback(`${m.name}${m.side ? ' · ' + m.side : ''}: ${st.target} reps. Go when you're ready.`);
+    } else if (pair.tracked) pair.h.send({ t: 'sync', count: tracker.count }); // the phone reconnected mid-set
+    else feedback(m.rest ? 'Rest. Your phone shows what\'s next.' : `${m.name}: follow your phone.`);
+    pairUI();
+  } else if (m.t === 'run') { pair.run = !!m.on; pairUI(); }
+  else if (m.t === 'end') { pair.step = null; pair.tracked = false; pairUI(); feedback('Workout complete. Nice work!', 'good'); }
+}
+
+$('#camSel').addEventListener('change', e => { if (running && !SIM) switchCamera(e.target.value); else { st.cam = e.target.value; persist(); } });
 renderPicker();
+pairUI();
+if (st.pair || params.get('code')) startPairing();
 if (SIM) $('#loadNote').textContent = 'Simulation mode: the figure stands in for you.';
 if (params.get('auto')) start();

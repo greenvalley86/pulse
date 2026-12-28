@@ -18,7 +18,7 @@ function lm(S, side, noise, rnd){
   put(0, S.C, 0);
   return {w, i};
 }
-const tests = [['squat','bandSquat',true],['squat','gentleSquat',true],['gluteBridge','gluteBridge',true],['bicepCurl','bicepCurl',true],['bicepCurl','bicepCurl',false],['reverseLunge','reverseLunge',true],['squat','hipHinge',true],['squat','bentOverRow',true]];
+const tests = [['squat','bandSquat',true],['squat','gentleSquat',true],['gluteBridge','gluteBridge',true],['bicepCurl','bicepCurl',true],['bicepCurl','bicepCurl',false],['reverseLunge','reverseLunge',true],['squat','hipHinge',true],['squat','bentOverRow',true],['bentOverRow','bentOverRow',true],['shoulderPress','shoulderPress',true],['shoulderPress','shoulderPress',false],['wallPushup','wallPushup',true],['bentOverRow','squat',true],['shoulderPress','bicepCurl',false],['wallPushup','squat',true]];
 let out='';
 for (const [key, anim, side] of tests) {
   const A = PulseAnims[anim]; const C = compile(A,'female');
@@ -30,7 +30,7 @@ for (const [key, anim, side] of tests) {
     for (const e of T.push(t,w,i,16/9)) ev.push(e.type==='rep'?`rep${e.count}:${e.score}:${e.say.id}`:e.type==='partial'?'PARTIAL':e.type==='status'?'STATUS:'+e.say.id:'');
     if(T.signal!==null){minS=Math.min(minS,T.signal);maxS=Math.max(maxS,T.signal);} }
   // animations may contain 1 or 2 reps per cycle (alternating sides)
-  out += `${anim} -> ${key}: count ${T.count} in ${cycles} cycles | signal ${minS.toFixed(0)}..${maxS.toFixed(0)}\n   ${ev.filter(Boolean).slice(0,8).join('  ')}\n`;
+  out += `${anim} -> ${key}: count ${T.count} in ${cycles} cycles | signal ${minS.toFixed(0)}..${maxS.toFixed(0)}\n   ${ev.filter(Boolean).slice(0,12).join('  ')}\n`;
 }
 document.getElementById('o').textContent=out;
 </script>

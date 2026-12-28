@@ -41,3 +41,31 @@ body.trainer { overflow: auto; }
 .t-reps i.good { background: #2BB673; } .t-reps i.ok { background: #E8A317; } .t-reps i.bad { background: var(--coral); }
 .t-controls { margin-bottom: 10px; }
 @media (max-width: 900px) { .t-wrap { grid-template-columns: 1fr; } }
+.t-pair { border-radius: var(--r-lg); padding: 14px 16px; margin: 8px 0 14px; }
+.t-pair-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.t-pair .lbl { font-weight: 600; }
+.t-pair .btn-glass { height: 38px; padding: 0 16px; border-radius: 19px; font-weight: 600; white-space: nowrap; }
+.t-pair-state { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); margin-top: 2px; }
+.t-pair-state::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--text-3); }
+.t-pair-state.live::before { background: #3DDC84; box-shadow: 0 0 8px #3DDC84; }
+.t-pair-state.warn::before { background: var(--coral); }
+.t-code { font: 800 44px/1 var(--font-round); letter-spacing: .08em; text-align: center; margin: 14px 0 6px; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.t-pair .t-small { margin: 8px 0 0; }
+.t-ex.locked button { pointer-events: none; opacity: .55; }
+.t-ex.locked button.on { opacity: 1; }
+.t-stage.nomirror video { transform: none; }
+.t-select { max-width: 200px; height: 34px; border: 0; border-radius: 10px; padding: 0 10px; background: var(--fill); color: var(--text); font: 500 14px var(--font); }
+.t-btns { display: flex; gap: 8px; }
+.t-btns > * { flex: 1; }
+.t-btns #stopCam { color: var(--magenta); }
+/* phone as the trainer camera: stage on top, panel below */
+@media (max-width: 900px) {
+  .t-wrap { padding: max(12px, env(safe-area-inset-top)) 12px 24px; gap: 12px; }
+  .t-flash { font-size: 64px; }
+}
+@media (max-width: 900px) { .t-empty { position: relative; inset: auto; min-height: 100%; padding: 28px 20px; } }
+.trainer [hidden] { display: none !important; }
+@media (max-width: 900px) { .t-stage:not(.on) { aspect-ratio: auto; } }
+.t-frame { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 2; max-width: 86%; padding: 10px 18px; border-radius: 22px; font: 700 18px/1.25 var(--font-display); color: #fff; text-align: center; background: rgba(238, 100, 66, .88); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+.t-frame.good { background: rgba(43, 182, 115, .92); }
+.t-btns { flex-wrap: wrap; }

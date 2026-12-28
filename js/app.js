@@ -6,7 +6,7 @@
 
   // ---------------------------------------------------------------- state
   const KEY = 'pulse.v1';
-  const DEFAULTS = { body: 'female', sound: true, voice: true, rest: 40, silentSound: true, units: 'imperial', sex: '', age: null, heightCm: null, weightKg: null };
+  const DEFAULTS = { body: 'female', sound: true, voice: true, rest: 40, silentSound: true, coachVoice: 'natural', trainerCode: '', units: 'imperial', sex: '', age: null, heightCm: null, weightKg: null };
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
   const saved = load();
   // history: { 'YYYY-MM-DD': [workoutId, ...] } kept forever. mins: actual minutes per day (newer entries).
@@ -141,11 +141,23 @@
       return this.v;
     },
     unlock() { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { /* ignore */ } },
-    // queue = true lets the line wait for the current one instead of cutting it off
-    say(t, queue) {
-      if (!state.settings.voice || !('speechSynthesis' in window) || !t) return;
-      try { if (!queue) speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); const v = this.pick(); if (v) u.voice = v; u.rate = 1.02; speechSynthesis.speak(u); } catch (e) { /* ignore */ }
-    }
+    // parts: a line from PulseVoice.L (array of short phrases). Plays the recorded coach voice when
+    // every part has a clip, otherwise the system voice. queue = true waits for the current line.
+    say(parts, queue) {
+      if (!state.settings.voice || !parts) return;
+      if (typeof parts === 'string') parts = [parts];
+      const PV = window.PulseVoice;
+      if (PV && audio.ctx) PV.useContext(audio.ctx);
+      if (PV && state.settings.coachVoice !== 'system' && PV.has(parts)) {
+        if (!queue && 'speechSynthesis' in window) speechSynthesis.cancel();
+        PV.play(parts, queue);
+        return;
+      }
+      if (PV && !queue) PV.stop();
+      if (!('speechSynthesis' in window)) return;
+      try { if (!queue) speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(parts.join(' ')); const v = this.pick(); if (v) u.voice = v; u.rate = 1.02; speechSynthesis.speak(u); } catch (e) { /* ignore */ }
+    },
+    prefetch(parts) { const PV = window.PulseVoice; if (PV && audio.ctx && state.settings.coachVoice !== 'system') { PV.useContext(audio.ctx); PV.prefetch(parts); } }
   };
   let wakeLock = null;
   async function keepAwake(on) {
@@ -476,9 +488,15 @@
       <div class="group glass">
         <div class="cell"><div><div class="lbl">Countdown beeps</div><div class="hint">3-2-1 and start chimes</div></div>${sw('sound')}</div>
         <div class="cell"><div><div class="lbl">Voice coach</div><div class="hint">Moves, breathing and form tips</div></div>${sw('voice')}</div>
+        <div class="cell"><div><div class="lbl">Coach voice</div><div class="hint">${window.PulseVoice && PulseVoice.ready ? 'Natural uses recorded clips' : 'Natural voice not downloaded yet'}</div></div>${seg('coachVoice', ['natural', 'system'], v => v === 'natural' ? 'Natural' : 'System')}</div>
         <div class="cell"><div><div class="lbl">Play in Silent Mode</div><div class="hint">May pause music from other apps</div></div>${sw('silentSound')}</div>
       </div>
       <p class="group-foot">With Play in Silent Mode off, beeps mix with your music but you'll need to turn off Silent Mode to hear them. The screen stays awake during a workout.</p>
+      <div class="group-h">Camera trainer</div>
+      <div class="group glass">
+        <div class="cell"><div><div class="lbl">Trainer</div><div class="hint" data-trainer-state>${esc(trainerHint())}</div></div>${st.trainerCode ? '<button class="btn-mini press" data-pair="off">Unpair</button>' : '<button class="btn-mini press" data-pair="on">Pair</button>'}</div>
+      </div>
+      <p class="group-foot">Open ${esc(trainerUrl())} on a laptop or a spare phone and tap Pair phone. Its camera counts your reps and checks your form on squats, glute bridges, curls, lunges, rows, shoulder presses and wall push-ups. Your phone speaks the feedback and moves on when the set is done. The video never leaves that device.</p>
       <div class="group-h">Backup</div>
       <div class="group glass">
         <button class="cell press" data-export style="width:100%;text-align:left"><div><div class="lbl">Export backup</div><div class="hint">${state.lastBackup ? 'Last backup ' + new Date(state.lastBackup).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Never backed up'}</div></div><span class="cell-ic">${icon('share')}</span></button>
@@ -602,6 +620,11 @@
     if (t.dataset.ex) { const idx = +t.dataset.ex.split(':')[1]; openSheet(viewWorkout.flat[idx], D.WORKOUTS[t.dataset.ex.split(':')[0]]); return; }
     if (t.dataset.body) { state.settings.body = t.dataset.body; save(); route(); return; }
     if (t.dataset.set) { const v = t.dataset.val; state.settings[t.dataset.set] = v === '' || isNaN(+v) ? v : +v; save(); route(); return; }
+    if (t.dataset.pair) {
+      if (t.dataset.pair === 'on') openPairSheet();
+      else { disconnectTrainer(); state.settings.trainerCode = ''; save(); toast('Trainer unpaired'); route(); }
+      return;
+    }
     if (t.dataset.toggle) { const k = t.dataset.toggle; state.settings[k] = !state.settings[k]; save(); route(); return; }
     if ('reset' in t.dataset) { if (confirm('Clear your workout history? Export a backup first if you might want it back.')) { state.history = {}; state.mins = {}; state.kcal = {}; save(); toast('History cleared'); route(); } }
     if ('export' in t.dataset) { exportBackup(); return; }
@@ -650,7 +673,7 @@
       </div>
       <div class="p-info">
         <h2 data-r="name"></h2>
-        <div class="reps"><b data-r="reps"></b><span class="chip paused-badge">Paused</span><button class="chip yt-chip press" data-p="yt" aria-label="Watch a demo on YouTube">${icon('yt')}Demo</button></div>
+        <div class="reps"><b data-r="reps"></b><span class="chip paused-badge">Paused</span><span class="chip cam-chip" data-r="cam"></span><button class="chip yt-chip press" data-p="yt" aria-label="Watch a demo on YouTube">${icon('yt')}Demo</button></div>
         <p class="cue" data-r="cue"></p>
         <div class="easy" data-r="easy"></div>
       </div>
@@ -724,6 +747,7 @@
 
   function closePlayer() {
     if (!player) return;
+    if (trainer.connected) trainer.j.send({ t: 'end' });
     player.el.remove(); player = null;
     audio.release();
     app.style.display = '';
@@ -733,8 +757,8 @@
   }
 
   function currentRemaining() { return player.running ? player.endAt - Date.now() : player.remaining; }
-  function pause() { if (!player || !player.running) return; player.remaining = Math.max(0, player.endAt - Date.now()); player.running = false; updateToggle(); }
-  function resume() { if (!player || player.running) return; player.endAt = Date.now() + player.remaining; player.running = true; updateToggle(); keepAwake(true); }
+  function pause() { if (!player || !player.running) return; player.remaining = Math.max(0, player.endAt - Date.now()); player.running = false; updateToggle(); sendRun(); }
+  function resume() { if (!player || player.running) return; player.endAt = Date.now() + player.remaining; player.running = true; updateToggle(); keepAwake(true); sendRun(); }
   function updateToggle() {
     const b = $('[data-p="toggle"]', player.el);
     b.innerHTML = icon(player.running ? 'pause' : 'play');
@@ -783,18 +807,21 @@
     $('[data-p="add"]', player.el).style.display = isRest ? '' : 'none';
     player.lastSec = null; player.lastRep = null;
     player.events = coachEvents(s);
+    // laptop camera: on a move it tracks, the reps it counts drive the step instead of the timer
+    Object.assign(player, { tracked: trackable(s), trackCount: 0, trackHalf: 0, advanceAt: 0 });
+    if (player.tracked) player.events = [];
+    sendStep(); trainerChip();
     r.breath.classList.toggle('on', !!(s.isReps && s.breath)); r.breath.dataset.h = '';
     if (announce) {
       audio.chime(!isRest);
-      let line;
-      if (s.kind === 'ready') line = `${player.w.name}. Get ready. First up, ${nx ? nx.n : ''}.`;
-      else if (isRest) line = `${s.n}. Next up, ${nx ? nx.n + (nx.sideLabel && nx.sideLabel !== 'Alternate sides' ? ', ' + nx.sideLabel : '') : 'cool-down'}.`;
-      else {
-        line = `${s.n}${s.sideLabel && s.sideLabel !== 'Alternate sides' ? ', ' + s.sideLabel : ''}. ${s.kind === 'work' && s.repsText && player.w.type !== 'hiit' ? s.repsText + '.' : ''}`;
-        if (s.isReps && s.breath && !s.mirror) line += ` ${s.breath[0][0]} as you ${s.breath[0][1]}, ${s.breath[1][0].toLowerCase()} as you ${s.breath[1][1]}.`;
-      }
-      voice.say(line);
+      const VL = PulseVoice.L;
+      voice.say(s.kind === 'ready' ? VL.ready(player.w, nx) : isRest ? VL.rest(s, nx) : VL.move(s, player.w), player.queueVoice);
     }
+    player.queueVoice = false;
+    // decode the coming lines now so they start instantly
+    player.events.forEach(e => voice.prefetch(e.say));
+    const after = player.steps[i + 1];
+    if (after) voice.prefetch(after.kind === 'ready' ? PulseVoice.L.ready(player.w, nextWork(i + 1)) : !after.a ? PulseVoice.L.rest(after, nextWork(i + 1)) : PulseVoice.L.move(after, player.w));
     updateTimerUI();
   }
 
@@ -808,21 +835,36 @@
       const slots = n >= 9 ? [Math.round(n * .3), Math.round(n * .55)] : n >= 6 ? [Math.round(n * .45)] : [];
       // second side: skip the first tip so it doesn't repeat word for word
       const pool = s.mirror ? tips.slice(1).concat(tips.slice(0, 1)) : tips;
-      slots.forEach((k, j) => { if (pool[j] && k >= 2 && k <= n - 4) ev.push({ at: k * rep + rep * .2, say: pool[j] }); });
-      if (n >= 5) [[3, 'Three more'], [2, 'Two'], [1, 'Last one']].forEach(([left, txt]) => ev.push({ at: (n - left) * rep + 60, say: txt }));
+      slots.forEach((k, j) => { if (pool[j] && k >= 2 && k <= n - 4) ev.push({ at: k * rep + rep * .2, say: PulseVoice.L.tip(pool[j]) }); });
+      if (n >= 5) [3, 2, 1].forEach(left => ev.push({ at: (n - left) * rep + 60, say: PulseVoice.L.repsLeft(left) }));
     } else {
       const d = s.dur;
       let times = d <= 15 ? [] : d <= 30 ? [6] : d <= 45 ? [8, d * .6] : [10, d * .45, d * .72];
       if (s.mirror) times = times.slice(0, 1);
-      times.forEach((t, j) => { if (tips[j] && t <= d - 5) ev.push({ at: t * 1000, say: tips[j] }); });
+      times.forEach((t, j) => { if (tips[j] && t <= d - 5) ev.push({ at: t * 1000, say: PulseVoice.L.tip(tips[j]) }); });
     }
     return ev.filter(e => e.at < D_ms).sort((a, b) => a.at - b.at);
   }
 
   function updateTimerUI() {
     const s = player.steps[player.i], rem = currentRemaining(), r = player.r;
-    const frac = Math.min(1, Math.max(0, 1 - rem / (s.dur * 1000)));
-    if (s.isReps) {
+    let frac = Math.min(1, Math.max(0, 1 - rem / (s.dur * 1000)));
+    if (s.isReps && player.tracked) {
+      // the camera counts: show what's left; the pill flips at the bottom of each rep
+      const left = Math.max(0, s.reps - player.trackCount);
+      frac = Math.min(1, player.trackCount / s.reps);
+      r.num.textContent = left;
+      r.num.classList.remove('sm'); r.num.classList.add('withunit');
+      r.unit.textContent = left === 0 ? 'done' : left === 1 ? 'last rep' : 'reps left';
+      if (s.breath) {
+        const key = 'c' + player.trackHalf + player.trackCount, b = s.breath[player.trackHalf];
+        if (r.breath.dataset.h !== key) {
+          r.breath.dataset.h = key;
+          r.breathword.textContent = b[0]; r.breathact.textContent = b[1];
+          r.breath.classList.toggle('exhale', b[0] === 'Exhale');
+        }
+      }
+    } else if (s.isReps) {
       // count reps down at the move's tempo; the pill shows which half of the rep you're in
       const el = s.dur * 1000 - rem, rep = s.repDur * 1000;
       const idx = Math.min(s.reps - 1, Math.max(0, Math.floor(el / rep)));
@@ -852,7 +894,11 @@
 
   function loop() {
     if (!player) return;
-    if (player.running && !player.finished) {
+    if (player.running && !player.finished && player.tracked) {
+      player.endAt = Date.now() + 600000; // the timer waits for the camera's count
+      if (player.advanceAt && Date.now() >= player.advanceAt) { player.advanceAt = 0; player.queueVoice = true; goTo(player.i + 1); }
+      if (player && !player.finished) updateTimerUI();
+    } else if (player.running && !player.finished) {
       let rem = player.endAt - Date.now();
       if (rem <= 0) {
         // advance (possibly several steps if the app was in the background)
@@ -888,7 +934,8 @@
 
   function finish() {
     const p = player;
-    p.running = false; p.finished = true;
+    p.running = false; p.finished = true; p.tracked = false;
+    if (trainer.connected) trainer.j.send({ t: 'end' });
     const k = dateKey(today());
     state.history[k] = (state.history[k] || []).concat(p.w.id);
     const actualMin = Math.max(1, Math.round((Date.now() - p.startedAt) / 60000));
@@ -900,7 +947,7 @@
     save();
     keepAwake(false);
     audio.chime(true); setTimeout(() => audio.chime(true), 350);
-    voice.say('Workout complete. Amazing work!');
+    voice.say(PulseVoice.L.finish());
     const minsDone = Math.max(1, Math.round((Date.now() - p.startedAt) / 60000));
     const works = new Set(p.steps.filter(s => s.kind === 'work').map(s => s.n)).size;
     const weekCount = weekDates().filter(doneOn).length;
@@ -918,13 +965,114 @@
       </div>`;
   }
 
+  // ---------------------------------------------------------------- laptop trainer (js/link.js)
+  // The trainer page hosts under a 6-digit code. The phone tells it which move is on; on moves the camera
+  // tracks, the trainer sends back rep counts and feedback lines that the phone speaks.
+  const trainer = { j: null, connected: false, tracking: false, msg: '' };
+  function trainerUrl() { return new URL('trainer.html', location.href).href.replace(/^https?:\/\//, '').replace(/[?#].*$/, ''); }
+  function trainerHint() {
+    if (!state.settings.trainerCode) return 'Not paired';
+    if (trainer.connected) return trainer.tracking ? 'Connected · camera on' : 'Connected · start the trainer camera';
+    return trainer.msg || 'Looking for the trainer…';
+  }
+  function refreshTrainer() { const h = $('[data-trainer-state]', app); if (h) h.textContent = trainerHint(); if (player) trainerChip(); }
+  function trackable(s) { return !!(trainer.connected && trainer.tracking && s && s.isReps && window.PulseMotion && PulseMotion.forAnim(s.a)); }
+  function trainerChip() {
+    if (!player || !player.r.cam) return;
+    const c = player.r.cam;
+    c.style.display = trainer.connected ? 'inline-flex' : 'none';
+    c.textContent = player.tracked ? 'Camera counting' : 'Camera linked';
+    c.classList.toggle('on', !!player.tracked);
+  }
+  function sendStep() {
+    if (!trainer.connected || !player) return;
+    const s = player.steps[player.i];
+    const ex = s.isReps && window.PulseMotion ? PulseMotion.forAnim(s.a) : null;
+    trainer.j.send({ t: 'step', key: player.w.id + ':' + player.startedAt + ':' + player.i, ex, target: s.reps || 0, name: s.n, side: s.sideLabel || '', rest: !s.a, run: player.running });
+  }
+  function sendRun() { if (trainer.connected && player) trainer.j.send({ t: 'run', on: player.running }); }
+  // connection or camera changed mid-step: switch between the camera's count and the timer
+  function retrack() {
+    if (!player || player.finished) return;
+    const s = player.steps[player.i], on = trackable(s);
+    if (on && !player.tracked) Object.assign(player, { tracked: true, trackCount: 0, trackHalf: 0, advanceAt: 0, events: [] });
+    else if (!on && player.tracked) {
+      // back to the timer for the reps that are left
+      player.tracked = false;
+      player.remaining = Math.max(1, s.reps - player.trackCount) * s.repDur * 1000;
+      if (player.running) player.endAt = Date.now() + player.remaining;
+      const done = s.dur * 1000 - player.remaining;
+      player.lastRep = null; player.events = coachEvents(s).filter(e => e.at > done);
+    }
+    trainerChip(); updateTimerUI();
+  }
+  function onTrainer(m) {
+    if (m.t === 'hello' || m.t === 'tracking') { trainer.tracking = m.t === 'hello' ? !!m.tracking : !!m.on; refreshTrainer(); retrack(); return; }
+    if (!player || !player.tracked || player.finished) return;
+    if (m.t === 'say' && Array.isArray(m.parts)) { if (!player.advanceAt) voice.say(m.parts.map(String), !m.urgent); } // quiet once the set is done
+    else if (m.t === 'rep' || m.t === 'sync') { player.trackCount = +m.count || 0; player.trackHalf = 0; }
+    else if (m.t === 'peak') player.trackHalf = 1;
+    else if (m.t === 'done') player.advanceAt = Date.now() + 2800; // let "Set complete" play, then move on
+  }
+  function connectTrainer() {
+    if (trainer.j || !state.settings.trainerCode || !window.PulseLink) return;
+    trainer.msg = 'Connecting…';
+    trainer.j = PulseLink.join(state.settings.trainerCode, {
+      onOpen: () => {
+        trainer.connected = true; trainer.msg = ''; refreshTrainer(); sendStep();
+        if (player) voice.say(PulseVoice.L.trainerLinked(), true); else toast('Trainer connected');
+      },
+      onMessage: onTrainer,
+      onClose: () => {
+        trainer.connected = false; trainer.tracking = false; trainer.msg = 'Reconnecting…';
+        retrack(); refreshTrainer();
+        if (player) toast('Trainer disconnected');
+      },
+      onError: err => {
+        if (trainer.connected) return;
+        trainer.msg = err.type === 'peer-unavailable' ? 'Trainer not found. Is the trainer page open? Retrying…' : 'Can\'t reach the trainer. Retrying…';
+        refreshTrainer();
+      }
+    });
+  }
+  function disconnectTrainer() {
+    if (trainer.j) trainer.j.close();
+    trainer.j = null; trainer.connected = false; trainer.tracking = false; trainer.msg = '';
+    retrack();
+  }
+  function openPairSheet() {
+    const wrap = document.createElement('div'); wrap.className = 'sheet-wrap';
+    wrap.innerHTML = `<div class="sheet glass strong"><div class="grab"></div><h2 class="title2" style="text-align:center">Pair with the trainer</h2>
+      <p class="sub" style="text-align:center;margin:6px 0 16px">On the laptop or spare phone, open <b>${esc(trainerUrl())}</b> and tap <b>Pair phone</b>. Then enter the code it shows.</p>
+      <input class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="Pairing code" data-code>
+      <button class="btn-primary" data-x="pair" style="margin-top:16px">Pair</button>
+      <button class="btn-glass press" data-x="cancel" style="width:100%;margin-top:8px">Cancel</button></div>`;
+    document.body.appendChild(wrap);
+    const inp = $('[data-code]', wrap); setTimeout(() => inp.focus(), 250);
+    const go = () => {
+      const c = inp.value.replace(/\D/g, '');
+      if (!PulseLink.validCode(c)) { toast('Enter the 6-digit code'); return; }
+      wrap.remove(); disconnectTrainer();
+      state.settings.trainerCode = c; save(); connectTrainer(); route();
+    };
+    wrap.addEventListener('click', e => {
+      const x = e.target.closest('[data-x]');
+      if (e.target === wrap || (x && x.dataset.x === 'cancel')) wrap.remove();
+      else if (x && x.dataset.x === 'pair') go();
+    });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  }
+
   // ---------------------------------------------------------------- boot
   if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { voice.v = null; };
   route();
+  if (window.PulseVoice) PulseVoice.init();
   // Ask the browser not to clear our data under storage pressure
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
   // Preview hook for screenshots/mockups: ?demo=strengthA&step=12 opens the player paused on a step
   const qp = new URLSearchParams(location.search);
+  if (qp.get('pair') && window.PulseLink && PulseLink.validCode(qp.get('pair'))) state.settings.trainerCode = qp.get('pair'); // testing
+  connectTrainer();
   if (qp.get('demo') && D.WORKOUTS[qp.get('demo')]) { startWorkout(qp.get('demo')); pause(); goTo(+qp.get('step') || 0); }
   // Updates: check whenever the app comes to the front; when a new version takes over, reload once
   // (deferred until any running workout is closed).

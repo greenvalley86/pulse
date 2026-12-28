@@ -1,0 +1,4 @@
+<!doctype html><!-- Dev page: lists every line the coach voice can say (used by tools/build-voice.py). -->
+<meta charset="utf-8"><pre id="lines"></pre>
+<script src="js/coach.js"></script><script src="js/data.js"></script><script src="js/motion.js"></script><script src="js/voice.js"></script>
+<script>document.getElementById('lines').textContent = JSON.stringify(PulseVoice.allLines(), null, 1);</script>

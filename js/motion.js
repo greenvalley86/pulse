@@ -74,6 +74,14 @@
   }
 
   // ---------------------------------------------------------------- exercises
+  // Angles here are joint angles as measured (180 = straight). Research usually quotes flexion
+  // (0 = straight), so 90 degrees of knee flexion = a knee angle of 90 here too, but 60 degrees of flexion = 120.
+  //
+  // Camera accuracy sets how strict these can be: single-camera MediaPipe knee angles were off by
+  // roughly 9-15 degrees on average in squat validation studies, mostly underestimating deep bends
+  // (Yue et al., JMIR Rehabil Assist Technol 2026, preprint 102399; Cosoli et al. 2026). So every
+  // "go deeper / straighten" rule sits 10-20 degrees more lenient than the textbook target, and form
+  // rules lean on changes within a rep (torso lean swing, arm drift) more than absolute angles.
   // rest/peak: thresholds on the signal. 'lower' = the signal drops during the rep (e.g. knee angle in a squat).
   // need: landmarks that must be visible. track(f) -> per-frame metrics kept as min/max over the rep.
   // judge(rep) -> faults [{id, text, pts}] in priority order; praise is added when there are none.
@@ -84,6 +92,8 @@
       need: ['hip', 'kn', 'an'], dir: 'lower', rest: 160, peak: 125, partial: 148,
       signal: f => bothSides(f, kneeAngle, ['hip', 'kn', 'an']),
       track: f => ({ lean: torsoLean(f), spread: f.view === 'front' ? kneeSpread(f) : 1 }),
+      // target: thighs about parallel, roughly a 60-90 degree knee angle depending on the definition
+      // (Straub & Powers, Int J Sports Phys Ther 2024; Schoenfeld 2010). Deeper is fine for healthy knees.
       judge: r => [
         r.extreme > 105 && { id: 'squat.deeper', text: 'Sit a little deeper', pts: 20 },
         r.max.lean > 48 && { id: 'squat.chest_up', text: 'Keep your chest up', pts: 20 },
@@ -98,8 +108,10 @@
       need: ['sh', 'hip', 'kn'], dir: 'higher', rest: 145, peak: 160, partial: 152,
       signal: f => bothSides(f, hipAngle, ['sh', 'hip', 'kn']),
       track: f => ({ knee: bothSides(f, kneeAngle, ['hip', 'kn', 'an']) }),
+      // top: a straight line from shoulders to knees without arching the lower back; start with knees
+      // bent about 90 degrees (Cleveland Clinic; NASM). Hip angle 180 = straight line.
       judge: r => [
-        r.extreme < 168 && { id: 'bridge.higher', text: 'Lift your hips higher and squeeze', pts: 20 },
+        r.extreme < 165 && { id: 'bridge.higher', text: 'Lift your hips higher and squeeze', pts: 20 },
         r.min.knee > 120 && { id: 'bridge.feet_closer', text: 'Walk your feet a little closer', pts: 10 }
       ],
       peakCue: { id: 'cue.squeeze', text: 'Squeeze' },
@@ -111,6 +123,8 @@
       need: ['sh', 'el', 'wr'], dir: 'lower', rest: 140, peak: 75, partial: 110,
       signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
       track: f => ({ drift: bothSides(f, armDrift, ['sh', 'el', 'hip']), lean: torsoLean(f) }),
+      // standard coaching cues (elbows pinned, no swing, full range); no study tests swinging directly,
+      // so these follow common practice and are kept loose.
       judge: r => [
         r.max.drift > 35 && { id: 'curl.elbows_in', text: 'Keep your elbows by your sides', pts: 25 },
         r.max.lean - r.min.lean > 12 && { id: 'curl.no_swing', text: 'No swinging, stay tall', pts: 20 },
@@ -126,13 +140,66 @@
       need: ['hip', 'kn', 'an'], dir: 'lower', rest: 158, peak: 115, partial: 140,
       // the bending (front) knee drives the count
       signal: f => Math.min(kneeAngle(f, 'L'), kneeAngle(f, 'R')),
-      track: f => ({ lean: torsoLean(f) }),
+      track: f => ({ lean: torsoLean(f), straight: Math.max(kneeAngle(f, 'L'), kneeAngle(f, 'R')) }),
+      // a real (if shallow) lunge bends both knees; shifting your weight or stepping around bends only one
+      partialOk: r => r.min.straight < 152,
+      // target: "90/90", both knees about 90 degrees at the bottom, trunk upright (NASM). A slight forward
+      // lean is a legitimate glute-biased variation (Farrokhi et al., JOSPT 2008), so only a big lean is flagged.
       judge: r => [
         r.extreme > 108 && { id: 'lunge.lower', text: 'Drop your back knee a little lower', pts: 20 },
-        r.max.lean > 25 && { id: 'lunge.tall', text: 'Keep your torso tall', pts: 20 }
+        r.max.lean > 30 && { id: 'lunge.tall', text: 'Keep your torso tall', pts: 20 }
       ],
       peakCue: { id: 'cue.push_up', text: 'Push up' },
       praise: [{ id: 'lunge.strong', text: 'Strong lunge' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
+    },
+    bentOverRow: {
+      name: 'Bent-over row', anims: ['bentOverRow'],
+      setup: 'Stand side-on to the camera and hinge forward with a flat back, your whole body in view.',
+      need: ['sh', 'el', 'wr', 'hip'], dir: 'lower', rest: 150, peak: 118, partial: 136,
+      signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
+      // torso lean from vertical: a good hinge is well forward; standing up mid-set loses the back work
+      track: f => ({ lean: torsoLean(f) }),
+      // torso hinged about 45-60 degrees forward with a neutral spine (U. Sussex coaching sheet; NASM);
+      // pull until the elbow bends past 90 degrees and the upper arm is in line with the back.
+      judge: r => [
+        r.min.lean < 30 && { id: 'row.stay_hinged', text: 'Stay hinged forward', pts: 20 },
+        r.extreme > 100 && { id: 'row.pull_higher', text: 'Pull your elbows a little higher', pts: 15 },
+        r.max.lean - r.min.lean > 15 && { id: 'row.still_torso', text: 'Keep your torso still', pts: 15 }
+      ],
+      peakCue: { id: 'cue.squeeze_back', text: 'Squeeze your shoulder blades' },
+      praise: [{ id: 'row.strong', text: 'Strong pull' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
+    },
+    shoulderPress: {
+      name: 'Shoulder press', anims: ['shoulderPress'],
+      setup: 'Face the camera or stand side-on, with your arms and hips in view.',
+      need: ['sh', 'el', 'wr'], dir: 'higher', rest: 115, peak: 150, partial: 132,
+      signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
+      track: f => ({ lean: torsoLean(f) }),
+      // most common error: leaning back / arching the lower back, often making up for tight shoulders
+      // (Human Kinetics; CrossFit). Brace abs and glutes, press until the arms are straight by the ears.
+      judge: r => [
+        r.extreme < 160 && { id: 'press.lock_out', text: 'Press all the way up', pts: 15 },
+        r.max.lean - r.min.lean > 10 && { id: 'press.no_arch', text: 'Ribs down, don\'t arch your back', pts: 20 },
+        r.restExtreme > 105 && { id: 'press.full_down', text: 'Bring it back down to your shoulders', pts: 10 }
+      ],
+      peakCue: { id: 'cue.control_down', text: 'Control it down' },
+      praise: [{ id: 'press.strong', text: 'Strong press' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
+    },
+    wallPushup: {
+      name: 'Wall push-up', anims: ['wallPushup'],
+      setup: 'Stand side-on to the camera with the wall beside you, your whole body in view.',
+      need: ['sh', 'el', 'wr', 'hip', 'an'], dir: 'lower', rest: 150, peak: 115, partial: 135,
+      signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
+      // body line: shoulder-hip-ankle should stay close to straight
+      track: f => ({ line: bothSides(f, (g, s) => angle(S(g, 'sh', s), S(g, 'hip', s), S(g, 'an', s)), ['sh', 'hip', 'an']) }),
+      // lower until the elbows bend about 90 degrees (Topalidou, UCLan) with the body in one straight
+      // line; elbows about 45 degrees from the body can't be judged from a side view.
+      judge: r => [
+        r.min.line < 160 && { id: 'pushup.straight', text: 'Keep your body in one straight line', pts: 20 },
+        r.extreme > 112 && { id: 'pushup.closer', text: 'Bring your chest closer to the wall', pts: 15 }
+      ],
+      peakCue: { id: 'cue.push_away', text: 'Push away' },
+      praise: [{ id: 'pushup.strong', text: 'Strong push' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
     }
   };
   // which tracker handles an app animation id
@@ -147,7 +214,7 @@
     const lower = ex.dir === 'lower';
     const past = (v, th) => (lower ? v < th : v > th);   // further into the rep than th
     const before = (v, th) => (lower ? v > th : v < th);  // back toward rest past th
-    let sm = null, state = 'rest', count = 0, rep = null, lastRepT = 0, restExt = null, lostSince = null, praiseI = 0;
+    let sm = null, state = 'rest', count = 0, rep = null, lastRepT = 0, restExt = null, lostSince = null, praiseI = 0, lastPartialT = -1e9;
     const alpha = opts.alpha || .45;
     const newRep = t => ({ t0: t, extreme: lower ? 1e9 : -1e9, max: {}, min: {}, deepest: lower ? 1e9 : -1e9 });
 
@@ -179,7 +246,9 @@
         restExt = restExt === null ? v : (lower ? Math.max(restExt, v) : Math.min(restExt, v));
         if (!moving) {
           // came back toward rest without reaching the counting depth
-          if (past(rep.deepest, ex.partial) && !past(rep.deepest, ex.peak))
+          // ...and only if it looked like a real attempt: lasted a moment, not right after another call-out
+          if (past(rep.deepest, ex.partial) && !past(rep.deepest, ex.peak) && t - rep.t0 > 600 && t - lastPartialT > 4000 && t - lastRepT > 1500 &&
+              (!ex.partialOk || ex.partialOk(rep)) && (lastPartialT = t))
             out.push({ type: 'partial', say: { id: key + '.partial', text: key === 'bicepCurl' || key === 'gluteBridge' ? "That one didn't count. Use the full range." : "That one didn't count. Go a little deeper." } });
           rep = newRep(t);
         }
@@ -209,9 +278,46 @@
     return {
       key, ex, push,
       get count() { return count; }, get state() { return state; }, get signal() { return sm; },
-      reset() { sm = null; state = 'rest'; count = 0; rep = null; restExt = null; praiseI = 0; }
+      reset() { sm = null; state = 'rest'; count = 0; rep = null; restExt = null; praiseI = 0; lastPartialT = -1e9; }
     };
   }
 
-  global.PulseMotion = { EX, P, CONNECTIONS, Tracker, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
+  // ---------------------------------------------------------------- framing
+  // Is the person well placed in the camera image for this exercise? Uses image landmarks (0..1;
+  // MediaPipe guesses points outside the frame with low visibility). Returns {ok, say, box}.
+  const UPPER = ['bicepCurl', 'shoulderPress']; // only need head to hips
+  const FRAME = {
+    feet: { id: 'frame.feet', text: "Step back, I can't see your feet." },
+    head: { id: 'frame.head', text: "Step back, I can't see your head." },
+    back: { id: 'frame.back', text: 'Step back a little.' },
+    closer: { id: 'frame.closer', text: 'You can come a little closer.' },
+    middle: { id: 'frame.middle', text: 'Move toward the middle of the frame.' },
+    good: { id: 'frame.good', text: 'Perfect. Stay right there.' },
+    none: { id: 'status.no_body', text: "I can't see you. Step into the frame." }
+  };
+  function framing(i, key) {
+    if (!i) return { ok: false, say: FRAME.none, box: null };
+    const upper = UPPER.includes(key);
+    const pts = [0, 11, 12, 23, 24].concat(upper ? [13, 14, 15, 16] : [25, 26, 27, 28]).map(k => i[k]);
+    const seen = p => vis(p) > .5 && p.x > .01 && p.x < .99 && p.y > .01 && p.y < .99;
+    const box = { x0: Math.min(...pts.map(p => p.x)), x1: Math.max(...pts.map(p => p.x)), y0: Math.min(...pts.map(p => p.y)), y1: Math.max(...pts.map(p => p.y)) };
+    // feet/hands (bottom of the list) or head (nose) missing
+    const low = upper ? [23, 24] : [27, 28];
+    if (!low.some(k => seen(i[k]))) return { ok: false, say: upper ? FRAME.back : FRAME.feet, box };
+    if (!seen(i[0]) && !seen(i[11]) && !seen(i[12])) return { ok: false, say: FRAME.head, box };
+    const cx = (box.x0 + box.x1) / 2;
+    if (box.x0 < .02 || box.x1 > .98 || cx < .25 || cx > .75) return { ok: false, say: FRAME.middle, box };
+    // size: the longer side of the body (standing: height; lying down: length)
+    const size = Math.max(box.y1 - box.y0, box.x1 - box.x0);
+    if (box.y0 < .02 || box.y1 > .98 || size > .94) return { ok: false, say: FRAME.back, box };
+    if (size < (upper ? .3 : .4)) return { ok: false, say: FRAME.closer, box };
+    return { ok: true, say: FRAME.good, box };
+  }
+
+  // lines spoken outside the per-exercise rules (status, partial reps, tempo, set summary)
+  const FIXED_LINES = ["I can't see you. Step into the frame.", 'Step back so I can see your whole body.',
+    "That one didn't count. Use the full range.", "That one didn't count. Go a little deeper.", 'Slow down and control it',
+    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text));
+
+  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
 })(typeof window !== 'undefined' ? window : globalThis);

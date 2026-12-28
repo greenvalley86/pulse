@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>PULSE Trainer</title>
   <meta name="description" content="Supervised Trainer: your laptop camera counts reps and checks your form.">
   <meta name="theme-color" content="#F5ECF0" media="(prefers-color-scheme: light)">
@@ -20,17 +20,27 @@
       <div class="t-empty" id="empty">
         <img src="icons/icon-192.png" alt="" width="72" height="72">
         <h2>Supervised Trainer</h2>
-        <p>Your camera watches your form and counts your reps. The video stays on this computer. Nothing is recorded or uploaded.</p>
+        <p>Your camera watches your form and counts your reps. The video stays on this device. Nothing is recorded or uploaded.</p>
         <button class="btn-primary" id="startCam">Start camera</button>
         <p class="t-small" id="loadNote"></p>
       </div>
       <div class="t-status chip" id="status">Ready</div>
       <div class="t-flash" id="flash"></div>
+      <div class="t-frame" id="frameTip" hidden></div>
     </section>
 
     <aside class="t-panel">
       <div class="eyebrow">PULSE</div>
       <h1 class="large-title">Trainer</h1>
+
+      <div class="t-pair glass" id="pair">
+        <div class="t-pair-row">
+          <div><div class="lbl">Phone</div><div class="t-pair-state" id="pairState">Not paired</div></div>
+          <button class="btn-glass press" id="pairBtn">Pair phone</button>
+        </div>
+        <div class="t-code" id="pairCode" hidden></div>
+        <p class="t-small" id="pairNote">Pair your phone and it runs the workout: it speaks this feedback and moves on when your set is done.</p>
+      </div>
 
       <div class="group-h">Exercise</div>
       <div class="t-ex" id="exPick"></div>
@@ -44,15 +54,18 @@
       <div class="t-reps" id="repLog"></div>
 
       <div class="group glass t-controls">
+        <div class="cell" id="camCell" hidden><div class="lbl">Camera</div><select class="t-select" id="camSel" aria-label="Camera"></select></div>
         <div class="cell"><div class="lbl">Reps per set</div><div class="seg" id="targetSeg"></div></div>
         <div class="cell"><div class="lbl">Voice feedback</div><button class="switch on" id="voiceSw" role="switch" aria-checked="true"></button></div>
         <div class="cell"><div class="lbl">Show skeleton</div><button class="switch on" id="skelSw" role="switch" aria-checked="true"></button></div>
       </div>
-      <button class="btn-glass glass press" id="resetBtn" style="width:100%">Reset set</button>
-      <p class="group-foot" style="margin:14px 4px 0">Phase 1 preview: squats, glute bridges, biceps curls and reverse lunges. Pairing with your phone comes next.</p>
+      <div class="t-btns"><button class="btn-glass glass press" id="resetBtn">Reset set</button><button class="btn-glass glass press" id="frameBtn" hidden>Check framing</button><button class="btn-glass glass press" id="stopCam" hidden>Stop camera</button></div>
+      <p class="group-foot" style="margin:14px 4px 0">Tracks squats, glute bridges, biceps curls, reverse lunges, bent-over rows, shoulder presses and wall push-ups. In a paired workout, other moves run on the phone's timer as usual.</p>
     </aside>
   </main>
   <script src="js/motion.js"></script>
+  <script src="js/voice.js"></script>
+  <script src="js/link.js"></script>
   <script type="module" src="js/trainer.js"></script>
 </body>
 </html>

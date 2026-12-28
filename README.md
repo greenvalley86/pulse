@@ -30,7 +30,12 @@ gallery.html          dev page: review every figure animation and keyframe
 trainer.html          Supervised Trainer (laptop): camera form checks and rep counting
 js/motion.js          rep counting and form rules from body landmarks (no camera code)
 js/trainer.js         trainer page: camera, MediaPipe Pose, skeleton overlay, voice feedback
+js/link.js            pairs the trainer with the phone (PeerJS / WebRTC data channel)
 motion-test.html      dev page: runs motion.js on the animated figures to check counting
+js/voice.js           builds every spoken line from short parts; plays recorded clips, falls back to the system voice
+audio/voice/          recorded coach voice: index.json (line text -> clip) + small .m4a clips
+tools/build-voice.py  generates the clips with Kokoro (open-source TTS, voice "Heart")
+voice-lines.html      dev page: lists every line the coach can say
 icons/                app icons generated from Art Assets/
 ```
 
@@ -59,13 +64,17 @@ To tweak a movement, open `gallery.html`, find the exercise, adjust its angles i
 
 ## Features and where they live
 
-- **Supervised Trainer** (`trainer.html`, phase 1): open it on a laptop, allow the camera, pick an exercise. MediaPipe Pose (loaded from jsDelivr, model from Google) finds 33 body points; `motion.js` counts reps with a rest → peak → rest state machine on one joint angle and checks form per rep. Every spoken line has an id (e.g. `squat.knees_out`) so recorded voice clips can replace text-to-speech. Video never leaves the laptop. `trainer.html?sim=squat` runs it on the animated figure instead of a camera; add a new exercise by adding an entry to `EX` in `motion.js`.
+- **Supervised Trainer** (`trainer.html`): open it on a laptop, allow the camera, pick an exercise. MediaPipe Pose (loaded from jsDelivr, model from Google) finds 33 body points; `motion.js` counts reps with a rest → peak → rest state machine on one joint angle and checks form per rep. Every spoken line has an id (e.g. `squat.knees_out`) so recorded voice clips can replace text-to-speech. Video never leaves the laptop. `trainer.html?sim=squat` runs it on the animated figure instead of a camera; add a new exercise by adding an entry to `EX` in `motion.js`.
+- **Pairing the trainer with the phone** (`js/link.js`): click **Pair phone** on the trainer to get a 6-digit code, then on the phone go to Settings → Camera trainer → Pair. PeerJS's free signalling server introduces the two devices (it only sees the code); after that, small JSON messages go directly between them. In a workout the phone sends each step; on moves the trainer tracks (`PulseMotion.forAnim`), the trainer's rep count replaces the phone's timer, the phone speaks the trainer's feedback, and it moves on about 3 s after the set is complete. Other moves run on the phone's timer. If the link drops, the phone goes back to its timer for the reps that are left and keeps trying to reconnect. The trainer also runs on a spare phone: it lists the cameras (on iPhone it picks the back ultra-wide lens the first time, which fits a whole body from closer up) and only mirrors selfie cameras. Testing: `trainer.html?sim=squat&auto=1&code=123456` with `index.html?pair=123456`.
 
 - **Progress tab** (`viewProgress` in `app.js`): year heatmap, workouts, time, calories, streaks (rest days don't break them), workout mix.
 - **Backup** (Settings): exports a JSON file through the iOS share sheet; import merges without double-counting. Storage key `pulse.v1` holds `settings`, `history` (date → workout ids), `mins`, `kcal`, `lastBackup`.
 - **Calories**: `MET` table in `app.js`. Movement cost `(MET − 1) × 3.5 × kg / 200` per minute plus Mifflin–St Jeor resting burn. Needs at least a weight in Settings → About you.
 - **Watch demo**: the exercise sheet and the workout player (Demo button, pauses the workout) open a YouTube search (`ytQuery` adds HIIT / Pilates / resistance band context).
 - **Voice coach** (`coachEvents` in `app.js`, content in `coach.js`): form tips spread through each move; rep sets count down at the move's tempo with an Inhale/Exhale prompt, a soft tick per rep and "three more, two, last one".
+- **Coach voice**: lines are built in `js/voice.js` (`PulseVoice.L`) from reusable parts, so ~400 clips cover every announcement, tip, count and trainer cue. With a clip for every part, the parts play back to back through Web Audio; otherwise the system voice reads the line. Settings → Coach voice switches between Natural and System. The service worker keeps clips in their own `pulse-voice` cache, so they download once and survive app updates.
+  - **Regenerating after changing any wording** (coach.js, data.js names, motion.js lines): run `~/.local/share/pulse-kokoro/venv/bin/python tools/build-voice.py` (one-time setup steps are at the top of the script). It only makes clips for new or changed lines (2–3 s each) and removes unused ones. The voice is Kokoro v1.0 "af_heart" (Apache 2.0), so the clips are fine to publish. Then commit `audio/voice/` and bump `VERSION` in `sw.js`.
+  - Voice settings are at the top of the script ("Set A": `accent: native-us`, `voice_match: 0`, `native_voice: female`, `expressiveness: 0.8`). `voice_match: 0` means none of the trained voice is used, so the clips are safe to publish.
 - **Sounds**: 3-2-1 beeps on timed steps. "Play in Silent Mode" (Settings) uses `navigator.audioSession = 'playback'` so beeps work with the Silent switch on; it can pause music from other apps.
 - **Breaks**: `warmBreak` / `coolBreak` in `data.js` add rests between warm-up and cool-down moves (10 s by default, 5 s for the HIIT warm-up).
 - **Updates**: the app checks for a new service worker whenever it comes to the front and reloads itself (never mid-workout). Settings shows the version.
