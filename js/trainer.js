@@ -33,7 +33,7 @@ const newTracker = () => new M.Tracker(st.ex, { cal: calStore[st.ex] });
 let calib = null, calStartAt = 0; // a running calibration, and when it starts listening
 let tracker = newTracker(), landmarker = null, running = false, lastVideoT = -1;
 // phone pairing: linked = a phone is connected; step = the phone's current step; tracked = it's a move we count
-const pair = { h: null, linked: false, step: null, run: true, tracked: false };
+const pair = { h: null, linked: false, step: null, run: true, tracked: false, act: null, praisedAt: -1e9 };
 // framing helper: right after the camera starts, coach the person into a good spot before counting matters
 const frame = { on: false, goodSince: 0, lastSaid: 0, lastId: '', res: null };
 let reps = [], lastLm = null, fps = 0, fpsT = performance.now(), fpsN = 0, setDone = false;
@@ -334,6 +334,7 @@ function loop() {
   }
   // paired: only count while the phone is on a move we track, and not paused
   if (!pair.linked || (pair.tracked && pair.run)) handle(tracker.push(now, world, lm, (video.videoWidth || 16) / (video.videoHeight || 9)));
+  else if (pair.act && pair.run) coachActivity(now, lm, (video.videoWidth || 16) / (video.videoHeight || 9));
   draw(lm);
   fpsN++; if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; checkSpeed(now);
     const info = SIM ? '' : ` · ${model.delegate}${model.kind === 'lite' ? ' lite' : ''}`;
@@ -347,10 +348,15 @@ async function startSim() {
   const load = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
   await load('js/figure.js'); await load('js/poses.js');
   const anim = M.EX[st.ex].anims[0];
-  sim = { C: window.PulseFigure.compile(window.PulseAnims[anim], 'female'), dur: window.PulseAnims[anim].dur || 3, t0: performance.now() };
+  simPlay(anim);
+}
+function simPlay(anim) {
+  if (!window.PulseAnims || !window.PulseAnims[anim]) return;
+  sim = { anim, C: window.PulseFigure.compile(window.PulseAnims[anim], 'female'), dur: window.PulseAnims[anim].dur || 3, t0: performance.now() };
 }
 function simFrame(now) {
-  const fr = window.PulseFigure.evaluate(sim.C, ((now - sim.t0) / 1000) / sim.dur), S = fr.S;
+  if (window.__simHold) sim.t0 = now - (sim.held || 0); else sim.held = now - sim.t0; // testing: freeze the figure
+  const fr = window.PulseFigure.evaluate(sim.C, ((now - sim.t0) / 1000) * (window.__simRate || 1) / sim.dur), S = fr.S;
   const g = p => [p[0] + fr.dx, p[1] + fr.dy]; // rig joints are raw; this puts the figure on the floor
   const w = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: .95 })), i = w.map(p => ({ ...p }));
   const put = (k, p0, z) => { const p = g(p0); w[k] = { x: p[0] / 100, y: p[1] / 100, z, visibility: .95 }; i[k] = { x: .5 - p[0] / (330 * 16 / 9), y: .92 + p[1] / 330, z: 0, visibility: .95 }; };
@@ -419,6 +425,45 @@ function checkFraming(now, lm) {
   }
 }
 
+// ---------------------------------------------------------------- effort and pace (moves we don't count)
+// HIIT and warm-ups: coach effort against your own pace earlier in the same interval.
+// Untracked rep moves (Pilates, some strength): coach the rhythm against the move's tempo.
+// Lines go to the phone; at most one every 7 s, never in the first or last 4 s, at most 3 per step.
+function activityFor(m) {
+  if (m.rest || !m.kind || m.kind === 'cooldown' || m.kind === 'ready') return null;
+  const mode = m.repDur ? 'tempo' : (m.type === 'hiit' || m.kind === 'warmup') ? 'effort' : null;
+  if (!mode) return null;
+  return { mode, m, a: new M.Activity(), el: 0, lastT: 0, peak: 0, slowSince: 0, stillSince: 0, fastN: 0, said: -1e9, lines: 0, flagged: false, praised: false };
+}
+function coachActivity(now, lm, aspect) {
+  const c = pair.act, st = c.a.push(now, lm, aspect);
+  if (c.lastT) c.el += (now - c.lastT) / 1000; // only advances while the phone isn't paused
+  c.lastT = now;
+  const dur = c.m.dur || 30, el = c.el, quiet = el < 4 || el > dur - 4 || now - c.said < 5000 || c.lines >= 3;
+  const say = line => { if (quiet || (line === c.last && now - c.said < 12000)) return false; c.said = now; c.last = line; c.lines++; pair.h.send({ t: 'coach', key: c.m.key, parts: VL.say(line) }); if (TEST) (window.__said = window.__said || []).push('coach| ' + line.text); return true; };
+  if (!st.seen) return;
+  if (c.mode === 'effort') {
+    const e = st.energy;
+    if (el > 3) c.peak = Math.max(c.peak, e);
+    const pct = c.peak ? Math.min(1, e / c.peak) : e >= .35 ? 1 : 0;
+    feedback(`Effort ${Math.round(pct * 100)}%`, pct >= .75 ? 'good' : 'fix');
+    // stopped
+    if (e < .35) { c.stillSince = c.stillSince || now; if (now - c.stillSince > 2500 && say(M.ACT.move)) { c.stillSince = 0; c.flagged = true; } return; }
+    c.stillSince = 0;
+    // slowed down to under ~55% of your best pace this interval
+    if (el > 6 && c.peak > .8 && e < c.peak * .55) { c.slowSince = c.slowSince || now; if (now - c.slowSince > 2500 && say(M.ACT.pace)) { c.slowSince = 0; c.flagged = true; } }
+    else c.slowSince = 0;
+    // held the pace past the middle of a long enough interval
+    if (!c.praised && !c.flagged && dur >= 20 && el > dur * .5 && e >= c.peak * .8 && now - pair.praisedAt > 90000 && say(M.ACT.energy)) { c.praised = true; pair.praisedAt = now; }
+  } else {
+    const p = st.period, rd = c.m.repDur, limit = rd * (c.m.alt ? .5 : .6);
+    if (p === null) return;
+    feedback(`Rhythm: ${p.toFixed(1)} s per rep (aim for about ${rd} s)`, p < limit ? 'fix' : 'good');
+    if (p < limit) { if (++c.fastN >= 30 && say(M.ACT.slow)) { c.fastN = 0; c.flagged = true; } } // ~1 s of frames
+    else { c.fastN = 0; if (!c.praised && !c.flagged && el > dur * .45 && p >= rd * .75 && now - pair.praisedAt > 90000 && say(M.ACT.steady)) { c.praised = true; pair.praisedAt = now; } }
+  }
+}
+
 // ---------------------------------------------------------------- phone pairing
 function pairUI() {
   const s = $('#pairState'), code = $('#pairCode'), note = $('#pairNote'), btn = $('#pairBtn');
@@ -476,6 +521,8 @@ function onPhone(m) {
       feedback(`${m.name}${m.side ? ' · ' + m.side : ''}: ${st.target} reps. Go when you're ready.`);
     } else if (pair.tracked) pair.h.send({ t: 'sync', count: tracker.count }); // the phone reconnected mid-set
     else feedback(m.rest ? 'Rest. Your phone shows what\'s next.' : `${m.name}: follow your phone.`);
+    if (!same) pair.act = pair.tracked ? null : activityFor(m);
+    if (SIM && sim && !same && m.a && sim.anim !== m.a) simPlay(m.a); // the sim figure acts out the phone's move
     pairUI();
   } else if (m.t === 'run') { pair.run = !!m.on; pairUI(); }
   else if (m.t === 'end') { pair.step = null; pair.tracked = false; pairUI(); feedback('Workout complete. Nice work!', 'good'); }

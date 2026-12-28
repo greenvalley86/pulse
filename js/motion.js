@@ -490,6 +490,70 @@
     return { key, push, get signal() { return sm; } };
   }
 
+  // ---------------------------------------------------------------- activity (moves we can't count)
+  // How much someone is moving and the rhythm of it, from image landmarks only, scaled by torso length
+  // so it doesn't depend on distance from the camera.
+  //   energy: average speed of hands, elbows, knees, feet and head, in torso lengths per second
+  //   period: seconds per cycle of the most-moving point (one arm swing, one knee lift...), or null
+  const ACT_PTS = [0, 13, 14, 15, 16, 25, 26, 27, 28];
+  const ACT = {
+    pace: { id: 'act.pace', text: 'Pick up the pace!' },
+    move: { id: 'act.move', text: 'Keep moving!' },
+    energy: { id: 'act.energy', text: 'Great energy, keep it up!' },
+    slow: { id: 'act.slow', text: 'Slow it down. Stay controlled.' },
+    steady: { id: 'act.steady', text: 'Nice and steady.' }
+  };
+  function Activity() {
+    let prev = null, prevT = 0, energy = 0, seen = false;
+    const buf = []; // recent normalised positions for rhythm
+    function push(t, i, aspect) {
+      aspect = aspect || 16 / 9;
+      if (!i) { seen = false; prev = null; energy *= .9; return state(); }
+      const sh = mid(i[P.lSh], i[P.rSh]), hp = mid(i[P.lHip], i[P.rHip]);
+      const torso = Math.hypot((sh.x - hp.x) * aspect, sh.y - hp.y);
+      if (!(torso > .03)) { seen = false; return state(); }
+      seen = true;
+      const pts = ACT_PTS.map(k => ({ x: i[k].x * aspect / torso, y: i[k].y / torso, v: vis(i[k]) }));
+      if (prev && t > prevT) {
+        const dt = (t - prevT) / 1000;
+        let sum = 0, n = 0;
+        pts.forEach((p, k) => { const q = prev[k]; if (p.v > .5 && q.v > .5) { sum += Math.hypot(p.x - q.x, p.y - q.y); n++; } });
+        if (n) {
+          // relative to the body centre, so walking across the room isn't "effort"
+          const c = { x: (sh.x + hp.x) / 2 * aspect / torso, y: (sh.y + hp.y) / 2 / torso }, pc = prev.c;
+          const drift = pc ? Math.hypot(c.x - pc.x, c.y - pc.y) * .5 : 0;
+          const speed = Math.max(0, sum / n - drift) / dt;
+          const a = 1 - Math.exp(-dt / .8);
+          energy += a * (Math.min(speed, 12) - energy);
+        }
+      }
+      prev = pts; prev.c = { x: (sh.x + hp.x) / 2 * aspect / torso, y: (sh.y + hp.y) / 2 / torso }; prevT = t;
+      buf.push({ t, pts }); while (buf.length && t - buf[0].t > 5000) buf.shift();
+      return state();
+    }
+    // rhythm: the coordinate that moves most over the last 5 s; count its crossings of the middle
+    function period() {
+      if (buf.length < 30 || buf[buf.length - 1].t - buf[0].t < 3000) return null;
+      let best = null;
+      for (let k = 0; k < ACT_PTS.length; k++) for (const ax of ['x', 'y']) {
+        const v = buf.map(b => b.pts[k].v > .5 ? b.pts[k][ax] : null).filter(x => x !== null);
+        if (v.length < buf.length * .7) continue;
+        const m = v.reduce((a, b) => a + b, 0) / v.length, sd = Math.sqrt(v.reduce((a, b) => a + (b - m) * (b - m), 0) / v.length);
+        if (!best || sd > best.sd) best = { k, ax, m, sd };
+      }
+      if (!best || best.sd < .08) return null; // not moving enough to have a rhythm
+      let ups = 0, side = 0, firstT = null, lastT = null;
+      for (const b of buf) {
+        const x = b.pts[best.k][best.ax]; if (b.pts[best.k].v <= .5) continue;
+        const s = x > best.m + best.sd * .4 ? 1 : x < best.m - best.sd * .4 ? -1 : 0;
+        if (s && s !== side) { if (s === 1 && side === -1) { ups++; if (firstT === null) firstT = b.t; lastT = b.t; } side = s; }
+      }
+      return ups >= 2 ? (lastT - firstT) / 1000 / (ups - 1) : null;
+    }
+    function state() { return { seen, energy, get period() { return period(); } }; }
+    return { push, get energy() { return energy; } };
+  }
+
   // ---------------------------------------------------------------- framing
   // Is the person well placed in the camera image for this exercise? Uses image landmarks (0..1;
   // MediaPipe guesses points outside the frame with low visibility). Returns {ok, say, box}.
@@ -525,7 +589,7 @@
   // lines spoken outside the per-exercise rules (status, partial reps, tempo, set summary)
   const FIXED_LINES = ["I can't see you. Step into the frame.", 'Step back so I can see your whole body.',
     "That one didn't count. Use the full range.", "That one didn't count. Go a little deeper.", 'Slow down and control it',
-    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text), Object.values(CAL).map(f => f.text));
+    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text), Object.values(CAL).map(f => f.text), Object.values(ACT).map(f => f.text));
 
-  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, Calibrator, calMap, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
+  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, Calibrator, Activity, ACT, calMap, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
 })(typeof window !== 'undefined' ? window : globalThis);

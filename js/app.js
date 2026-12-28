@@ -988,8 +988,10 @@
     if (!trainer.connected || !player) return;
     const s = player.steps[player.i];
     const ex = s.isReps && window.PulseMotion ? PulseMotion.forAnim(s.a) : null;
-    trainer.j.send({ t: 'step', key: player.w.id + ':' + player.startedAt + ':' + player.i, ex, target: s.reps || 0, name: s.n, side: s.sideLabel || '', rest: !s.a, run: player.running });
+    trainer.j.send({ t: 'step', key: stepKey(), ex, target: s.reps || 0, name: s.n, side: s.sideLabel || '', rest: !s.a, run: player.running,
+      kind: s.kind, type: player.w.type, a: s.a, dur: s.dur, repDur: s.isReps ? s.repDur : 0, alt: s.sideLabel === 'Alternate sides' });
   }
+  function stepKey() { return player.w.id + ':' + player.startedAt + ':' + player.i; }
   function sendRun() { if (trainer.connected && player) trainer.j.send({ t: 'run', on: player.running }); }
   // connection or camera changed mid-step: switch between the camera's count and the timer
   function retrack() {
@@ -1008,6 +1010,8 @@
   }
   function onTrainer(m) {
     if (m.t === 'hello' || m.t === 'tracking') { trainer.tracking = m.t === 'hello' ? !!m.tracking : !!m.on; refreshTrainer(); retrack(); return; }
+    // effort and pace coaching on moves the camera doesn't count: only for the step it was meant for
+    if (m.t === 'coach') { if (player && player.running && !player.finished && m.key === stepKey() && Array.isArray(m.parts)) voice.say(m.parts.map(String), true); return; }
     if (!player || !player.tracked || player.finished) return;
     if (m.t === 'say' && Array.isArray(m.parts)) { if (!player.advanceAt) voice.say(m.parts.map(String), !m.urgent); } // quiet once the set is done
     else if (m.t === 'rep' || m.t === 'sync') { player.trackCount = +m.count || 0; player.trackHalf = 0; }
