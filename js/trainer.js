@@ -40,6 +40,8 @@ const voice = {
   v: null, ctx: null,
   // recorded coach voice: needs an AudioContext, created on the Start tap
   unlock() {
+    // iPhone: Web Audio is muted by the Silent switch unless the page asks for playback audio (iOS 16.4+)
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* unsupported */ }
     try { if (!this.ctx) { const C = window.AudioContext || window.webkitAudioContext; this.ctx = new C(); window.PulseVoice.useContext(this.ctx); } this.ctx.resume(); } catch (e) { /* no audio */ }
   },
   pick() {

@@ -1,6 +1,6 @@
 /* PULSE service worker: caches the whole app so it runs offline.
    Bump VERSION whenever you change any file, so phones pick up the update. */
-const VERSION = 'pulse-v9';
+const VERSION = 'pulse-v10';
 // Recorded coach voice: its own cache so the clips survive app updates and download only once
 const VOICE = 'pulse-voice';
 const ASSETS = [
