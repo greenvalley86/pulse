@@ -6,7 +6,7 @@
 
   // ---------------------------------------------------------------- state
   const KEY = 'pulse.v1';
-  const DEFAULTS = { body: 'female', sound: true, voice: true, rest: 40, silentSound: true, coachVoice: 'natural', trainerCode: '', units: 'imperial', sex: '', age: null, heightCm: null, weightKg: null };
+  const DEFAULTS = { body: 'female', sound: true, voice: true, rest: 40, silentSound: true, coachVoice: 'natural', trainerCode: '', camView: true, camMirror: true, units: 'imperial', sex: '', age: null, heightCm: null, weightKg: null };
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
   const saved = load();
   // history: { 'YYYY-MM-DD': [workoutId, ...] } kept forever. mins: actual minutes per day (newer entries).
@@ -37,6 +37,7 @@
     prev: '<path d="M17.5 6.2v11.6c0 .7-.8 1.1-1.4.7l-8-5.8a.9.9 0 0 1 0-1.4l8-5.8c.6-.4 1.4 0 1.4.7z" fill="currentColor" stroke="none"/><path d="M6 6v12"/>',
     next: '<path d="M6.5 6.2v11.6c0 .7.8 1.1 1.4.7l8-5.8a.9.9 0 0 0 0-1.4l-8-5.8c-.6-.4-1.4 0-1.4.7z" fill="currentColor" stroke="none"/><path d="M18 6v12"/>',
     close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    mirror: '<path d="M12 3.5v17"/><path d="M9 7L4 17h5zM15 7l5 10h-5z"/>',
     back: '<path d="M15 4.5L7.5 12l7.5 7.5"/>',
     chev: '<path d="M9.5 5.5L16 12l-6.5 6.5"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
@@ -495,8 +496,9 @@
       <div class="group-h">Camera trainer</div>
       <div class="group glass">
         <div class="cell"><div><div class="lbl">Trainer</div><div class="hint" data-trainer-state>${esc(trainerHint())}</div></div>${st.trainerCode ? '<button class="btn-mini press" data-pair="off">Unpair</button>' : '<button class="btn-mini press" data-pair="on">Pair</button>'}</div>
+        <div class="cell"><div><div class="lbl">Show camera view</div><div class="hint">See yourself with the tracking lines during a workout</div></div>${sw('camView')}</div>
       </div>
-      <p class="group-foot">Open ${esc(trainerUrl())} on a laptop or a spare phone and tap Pair phone. Its camera counts your reps and checks your form on most strength moves and several Pilates moves. Your phone speaks the feedback and moves on when the set is done. The video never leaves that device.</p>
+      <p class="group-foot">Open ${esc(trainerUrl())} on a laptop or a spare phone and tap Pair phone. Its camera counts your reps and checks your form on most strength moves and several Pilates moves. Your phone speaks the feedback and moves on when the set is done. With Show camera view on, a small live view goes straight from the trainer to this phone during a workout and is never recorded or uploaded.</p>
       <div class="group-h">Backup</div>
       <div class="group glass">
         <button class="cell press" data-export style="width:100%;text-align:left"><div><div class="lbl">Export backup</div><div class="hint">${state.lastBackup ? 'Last backup ' + new Date(state.lastBackup).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Never backed up'}</div></div><span class="cell-ic">${icon('share')}</span></button>
@@ -669,11 +671,14 @@
         <span class="chip tint tag" data-r="tag"></span><span class="chip side-tag" data-r="side"></span>
         <div class="fig" data-r="fig"></div>
         <div class="rest-overlay"><div class="eyebrow" style="font-size:11px">Up next</div><div class="headline" data-r="restnext"></div></div>
+        <div class="cam-view" data-r="camview" hidden><video data-r="camvid" playsinline muted autoplay data-p="cambig"></video>
+          <button class="cv-btn press" data-p="mirror" aria-label="Mirror the camera view">${icon('mirror')}</button>
+          <button class="cv-btn cv-x press" data-p="camhide" aria-label="Hide the camera view">${icon('close')}</button></div>
         <div class="breath-pill" data-r="breath"><b data-r="breathword"></b><span data-r="breathact"></span></div>
       </div>
       <div class="p-info">
         <h2 data-r="name"></h2>
-        <div class="reps"><b data-r="reps"></b><span class="chip paused-badge">Paused</span><span class="chip cam-chip" data-r="cam"></span><button class="chip yt-chip press" data-p="yt" aria-label="Watch a demo on YouTube">${icon('yt')}Demo</button></div>
+        <div class="reps"><b data-r="reps"></b><span class="chip paused-badge">Paused</span><span class="chip cam-chip press" data-r="cam" data-p="camshow"></span><button class="chip yt-chip press" data-p="yt" aria-label="Watch a demo on YouTube">${icon('yt')}Demo</button></div>
         <p class="cue" data-r="cue"></p>
         <div class="easy" data-r="easy"></div>
       </div>
@@ -714,6 +719,10 @@
       return;
     }
     if (a === 'toggle') { player.running ? pause() : resume(); }
+    else if (a === 'cambig') player.r.camview.classList.toggle('big');
+    else if (a === 'mirror') { state.settings.camMirror = !state.settings.camMirror; save(); sendVideoWish(); }
+    else if (a === 'camhide') { player.camHidden = true; showCamView(); sendVideoWish(); }
+    else if (a === 'camshow' && trainer.connected && state.settings.camView) { player.camHidden = false; sendVideoWish(); showCamView(); }
     else if (a === 'next') { goTo(player.i + 1); }
     else if (a === 'prev') {
       const elapsed = player.steps[player.i].dur * 1000 - currentRemaining();
@@ -748,7 +757,7 @@
   function closePlayer() {
     if (!player) return;
     if (trainer.connected) trainer.j.send({ t: 'end' });
-    player.el.remove(); player = null;
+    player.el.remove(); player = null; trainer.stream = null;
     audio.release();
     app.style.display = '';
     keepAwake(false);
@@ -816,7 +825,7 @@
     // stretches the camera checks: hold the clock (up to 12 s) until the trainer sees you in position
     player.waitPos = needsWait(s) ? Date.now() : 0;
     if (player.tracked) player.events = [];
-    sendStep(); trainerChip();
+    sendStep(); sendVideoWish(); trainerChip();
     r.breath.classList.toggle('on', !!(s.isReps && s.breath)); r.breath.dataset.h = '';
     if (announce) {
       audio.chime(!isRest);
@@ -944,7 +953,7 @@
 
   function finish() {
     const p = player;
-    p.running = false; p.finished = true; p.tracked = false;
+    p.running = false; p.finished = true; p.tracked = false; showCamView();
     if (trainer.connected) trainer.j.send({ t: 'end' });
     const k = dateKey(today());
     state.history[k] = (state.history[k] || []).concat(p.w.id);
@@ -987,6 +996,19 @@
   }
   function refreshTrainer() { const h = $('[data-trainer-state]', app); if (h) h.textContent = trainerHint(); if (player) trainerChip(); }
   function needsWait(s) { return !!(s && !player.tracked && trainer.connected && trainer.tracking && !s.isReps && s.a && window.PulseMotion && PulseMotion.HOLD[s.a]); }
+  // ---- form video from the trainer: shown in the exercise picture; tap it to fill the picture
+  function sendVideoWish() {
+    if (!trainer.j || !trainer.connected) return;
+    const on = !!(player && !player.finished && state.settings.camView && !player.camHidden);
+    trainer.j.send({ t: 'video', on, mirror: state.settings.camMirror });
+  }
+  function showCamView() {
+    if (!player || !player.r.camview) return;
+    const v = player.r.camvid, show = !!(trainer.stream && trainer.connected && state.settings.camView && !player.camHidden && !player.finished);
+    player.r.camview.hidden = !show;
+    if (show && v.srcObject !== trainer.stream) { v.srcObject = trainer.stream; v.play().catch(() => {}); }
+    if (!show && v.srcObject) v.srcObject = null;
+  }
   function trackable(s) { return !!(trainer.connected && trainer.tracking && s && s.isReps && window.PulseMotion && PulseMotion.forAnim(s.a)); }
   function trainerChip() {
     if (!player || !player.r.cam) return;
@@ -1038,11 +1060,13 @@
     trainer.msg = 'Connecting…';
     trainer.j = PulseLink.join(state.settings.trainerCode, {
       onOpen: () => {
-        trainer.connected = true; trainer.msg = ''; refreshTrainer(); sendStep();
+        trainer.connected = true; trainer.msg = ''; refreshTrainer(); sendStep(); sendVideoWish();
         if (player) voice.say(PulseVoice.L.trainerLinked(), true); else toast('Trainer connected');
       },
       onMessage: onTrainer,
+      onVideo: s => { trainer.stream = s; showCamView(); },
       onClose: () => {
+        trainer.stream = null; showCamView();
         trainer.connected = false; trainer.tracking = false; trainer.msg = 'Reconnecting…';
         retrack(); refreshTrainer();
         if (player) toast('Trainer disconnected');

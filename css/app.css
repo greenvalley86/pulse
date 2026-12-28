@@ -357,5 +357,19 @@ svg { display: block; }
 .code-input { display: block; width: 100%; height: 64px; border-radius: 20px; border: 0; background: var(--fill); color: var(--text); text-align: center; font: 800 34px var(--font-round); letter-spacing: .12em; outline: none; }
 .code-input:focus { box-shadow: 0 0 0 3px rgba(236, 56, 152, .35); }
 .cam-chip { display: none; }
+/* live form view from the camera trainer, in the corner of the exercise picture; tap to fill it */
+.cam-view { position: absolute; z-index: 4; top: 10px; right: 10px; width: 46%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden;
+  background: #2a1220; box-shadow: 0 6px 18px rgba(40, 10, 30, .35); transition: all .3s cubic-bezier(.3, .7, .2, 1); }
+.cam-view.big { top: 0; right: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: inherit; }
+.cam-view video { width: 100%; height: 100%; object-fit: contain; display: block; background: #2a1220; }
+.cam-view .cv-btn { position: absolute; bottom: 6px; width: 30px; height: 30px; border-radius: 15px; border: 0; padding: 6px;
+  background: rgba(20, 8, 16, .55); color: #fff; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.cam-view .cv-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.cam-view .cv-btn[data-p="mirror"] { left: 8px; display: none; }
+.cam-view.big .cv-btn[data-p="mirror"] { display: block; }
+.cam-view .cv-x { right: 4px; top: 4px; bottom: auto; width: 24px; height: 24px; padding: 4px; }
+.cam-view.big .cv-x { right: 8px; top: 8px; width: 30px; height: 30px; padding: 6px; }
+.cam-view.big .cv-btn[data-p="mirror"] { bottom: 8px; }
+.cam-view[hidden] { display: none; }
 .cam-chip::before { content: ""; width: 7px; height: 7px; border-radius: 4px; background: var(--text-3); }
 .cam-chip.on::before { background: #3DDC84; box-shadow: 0 0 6px #3DDC84; }

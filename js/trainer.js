@@ -151,9 +151,9 @@ function handle(events) {
 }
 
 // ---------------------------------------------------------------- drawing
-function draw(lm) {
-  const W = canvas.width, H = canvas.height;
-  ctx.clearRect(0, 0, W, H);
+function draw(lm) { drawOn(ctx, canvas.width, canvas.height, mirror, lm, true); }
+function drawOn(ctx, W, H, mirror, lm, clear) {
+  if (clear) ctx.clearRect(0, 0, W, H);
   if (frame.on && frame.res && frame.res.box) {
     // dashed box around the body: coral while adjusting, green when it's right
     const b = frame.res.box, pad = .03, x0 = mirror ? 1 - b.x1 : b.x0, x1 = mirror ? 1 - b.x0 : b.x1;
@@ -193,6 +193,43 @@ function fit() {
   canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
 }
 window.addEventListener('resize', fit);
+
+// ---------------------------------------------------------------- form video to the phone
+// Camera image + skeleton, drawn small (480 px wide) and streamed at about 15 fps, only while the
+// phone asks for it. Mirroring is done here so the angle label still reads the right way round.
+const vid = { want: false, mirror: true, out: null, octx: null, stream: null };
+function videoWanted(on, mir) {
+  const was = vid.mirror; vid.want = !!on; vid.mirror = mir !== false;
+  if (vid.want && running && pair.linked) { if (!vid.stream) startVideo(); }
+  else stopVideo();
+  if (was !== vid.mirror) vidT = 0;
+}
+function startVideo() {
+  if (!vid.out) { vid.out = document.createElement('canvas'); vid.octx = vid.out.getContext('2d'); }
+  const vw = SIM ? 16 : video.videoWidth || 16, vh = SIM ? 9 : video.videoHeight || 9;
+  vid.out.width = 480; vid.out.height = Math.round(480 * vh / vw / 2) * 2;
+  if (!vid.out.captureStream) return; // very old browser: no form video
+  vid.stream = vid.out.captureStream(15);
+  vidT = 0; paintVideo(lastLm);
+  if (pair.h) pair.h.video(vid.stream);
+  pairUI();
+}
+function stopVideo() {
+  if (pair.h) pair.h.stopVideo();
+  if (vid.stream) { vid.stream.getTracks().forEach(t => t.stop()); vid.stream = null; }
+  pairUI();
+}
+let vidT = 0;
+function paintVideo(lm) {
+  if (!vid.stream) return;
+  const now = performance.now(); if (now - vidT < 60) return; vidT = now; // ~15 fps is plenty
+  const c = vid.octx, W = vid.out.width, H = vid.out.height;
+  c.save();
+  if (vid.mirror) { c.translate(W, 0); c.scale(-1, 1); }
+  if (SIM) { c.fillStyle = '#2a1220'; c.fillRect(0, 0, W, H); } else c.drawImage(video, 0, 0, W, H);
+  c.restore();
+  drawOn(c, W, H, vid.mirror, lm, false);
+}
 
 // ---------------------------------------------------------------- MediaPipe
 let mpLib = null;
@@ -275,6 +312,7 @@ async function start() {
     $('#stopCam').hidden = false; $('#frameBtn').hidden = false;
     $('#stage').classList.add('on');
     running = true; lastVideoT = -1; fit(); status('Tracking', 'live');
+    if (vid.want && pair.linked) startVideo();
     if (pair.linked) pair.h.send({ t: 'tracking', on: true });
     pairUI();
     voice.say(VL.seeYou(M.EX[st.ex].setup), true);
@@ -303,6 +341,7 @@ function stop() {
   $('#stage').classList.remove('on');
   status('Camera off', '');
   if (pair.linked) pair.h.send({ t: 'tracking', on: false }); // the phone goes back to its timer
+  stopVideo();
   window.dispatchEvent(new Event('pulse-camera-off'));
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   window.PulseVoice.stop();
@@ -332,12 +371,12 @@ function loop() {
   if (frame.on) checkFraming(now, lm);
   if (calib) {
     if (now >= calStartAt) onCal(calib.push(now, world, lm, (video.videoWidth || 16) / (video.videoHeight || 9)));
-    draw(lm); raf(loop); return; // no counting while calibrating
+    draw(lm); paintVideo(lm); raf(loop); return; // no counting while calibrating
   }
   // paired: only count while the phone is on a move we track, and not paused
   if (!pair.linked || (pair.tracked && pair.run)) handle(tracker.push(now, world, lm, (video.videoWidth || 16) / (video.videoHeight || 9)));
   else if (pair.act && pair.run) coachActivity(now, lm, (video.videoWidth || 16) / (video.videoHeight || 9), world);
-  draw(lm);
+  draw(lm); paintVideo(lm);
   fpsN++; if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; checkSpeed(now);
     const info = SIM ? '' : ` · ${model.delegate}${model.kind === 'lite' ? ' lite' : ''}`;
     status(lm ? `Tracking · ${Math.round(fps)} fps${info}` : `Looking for you…${info}`, lm ? 'live' : 'warn'); }
@@ -552,6 +591,7 @@ function pairUI() {
       : pair.tracked ? `Counting ${m.name.toLowerCase()} for your phone${pair.run ? '' : ' (paused)'}.`
       : `Your phone is on ${m.rest ? 'a rest' : m.name}. I'll count the next move I can track.`;
     if (!running && m) note.textContent += ' Start the camera to begin.';
+    if (vid.stream) note.textContent += ' Sending your form video to the phone.';
   }
   $('#exPick').classList.toggle('locked', pair.linked && !!pair.step);
 }
@@ -567,7 +607,7 @@ function startPairing() {
     },
     onMessage: onPhone,
     onClose: () => {
-      pair.linked = false; pair.step = null; pair.tracked = false; pairUI();
+      pair.linked = false; pair.step = null; pair.tracked = false; vid.want = false; stopVideo();
       feedback('Phone disconnected. Counting here on the laptop.', 'fix');
     },
     onError: () => pairUI()
@@ -594,7 +634,8 @@ function onPhone(m) {
     if (SIM && sim && !same && m.a && sim.anim !== m.a) simPlay(m.a); // the sim figure acts out the phone's move
     pairUI();
   } else if (m.t === 'run') { pair.run = !!m.on; pairUI(); }
-  else if (m.t === 'end') { pair.step = null; pair.tracked = false; pairUI(); feedback('Workout complete. Nice work!', 'good'); }
+  else if (m.t === 'video') videoWanted(m.on, m.mirror);
+  else if (m.t === 'end') { videoWanted(false); pair.step = null; pair.tracked = false; pairUI(); feedback('Workout complete. Nice work!', 'good'); }
 }
 
 $('#camSel').addEventListener('change', e => { if (running && !SIM) switchCamera(e.target.value); else { st.cam = e.target.value; persist(); } });

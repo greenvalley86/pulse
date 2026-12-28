@@ -4,7 +4,9 @@
  * The laptop hosts under a 6-digit code; the phone connects to it with that code.
  * PeerJS's free signalling server only introduces the two devices (it sees the code);
  * after that, small JSON messages (step, rep count, feedback line) go directly between them.
- * No video or audio is ever sent: the camera stays on the laptop.
+ * Video is sent only when the phone asks for it (the form view): a small, low-frame-rate stream
+ * of the camera image with the skeleton drawn on, straight from the trainer to that phone.
+ * No audio is ever sent.
  *
  * Both sides ping every 4 s and drop a link that has gone quiet for 12 s
  * (iOS can suspend the phone without closing the channel cleanly).
@@ -51,11 +53,19 @@
       code: validCode(o.code) ? String(o.code) : newCode(), peer: null, conn: null, closed: false, online: false,
       get connected() { return !!(this.conn && this.conn.open); },
       send(m) { try { if (this.connected) this.conn.send(m); } catch (e) { /* closing */ } },
-      close() { this.closed = true; clearTimeout(timer); try { if (this.peer) this.peer.destroy(); } catch (e) { /* gone */ } }
+      media: null,
+      // start sending a video stream to the connected phone (replaces any earlier one)
+      video(stream) {
+        this.stopVideo();
+        if (!this.connected || !this.peer || !stream) return;
+        try { this.media = this.peer.call(this.conn.peer, stream); } catch (e) { this.media = null; }
+      },
+      stopVideo() { if (this.media) { try { this.media.close(); } catch (e) { /* gone */ } this.media = null; } },
+      close() { this.closed = true; this.stopVideo(); clearTimeout(timer); try { if (this.peer) this.peer.destroy(); } catch (e) { /* gone */ } }
     };
     let timer = null, taken = 0;
     const later = (fn, ms) => { clearTimeout(timer); if (!h.closed) timer = setTimeout(fn, ms); };
-    const drop = c => { if (h.conn === c) { h.conn = null; if (o.onClose) o.onClose(); } try { c.close(); } catch (e) { /* gone */ } };
+    const drop = c => { if (h.conn === c) { h.conn = null; h.stopVideo(); if (o.onClose) o.onClose(); } try { c.close(); } catch (e) { /* gone */ } };
 
     function open() {
       lib().then(() => {
@@ -94,7 +104,7 @@
     return h;
   }
 
-  // Phone side. o: { onOpen(), onMessage(msg), onClose(), onError(err) }. Keeps retrying until close().
+  // Phone side. o: { onOpen(), onMessage(msg), onClose(), onError(err), onVideo(stream|null) }. Keeps retrying until close().
   function join(code, o) {
     const j = {
       code: String(code), peer: null, conn: null, closed: false,
@@ -131,6 +141,14 @@
         try { if (j.peer) j.peer.destroy(); } catch (e) { /* gone */ }
         const peer = j.peer = new global.Peer({ debug: 0 });
         peer.on('open', dial);
+        // the trainer's form video: receive only (the phone sends nothing back)
+        peer.on('call', call => {
+          if (j.peer !== peer) { try { call.close(); } catch (e) { /* gone */ } return; }
+          try { call.answer(); } catch (e) { return; }
+          call.on('stream', s => { if (o.onVideo) o.onVideo(s); });
+          call.on('close', () => { if (o.onVideo) o.onVideo(null); });
+          call.on('error', () => { if (o.onVideo) o.onVideo(null); });
+        });
         peer.on('disconnected', () => { if (!j.closed && !peer.destroyed) setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch (e) { /* retry */ } }, 2000); });
         peer.on('error', err => {
           if (j.closed) return;
