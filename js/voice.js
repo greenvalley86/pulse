@@ -61,7 +61,7 @@
     }
     const M = global.PulseMotion;
     if (M) {
-      for (let n = 1; n <= 20; n++) add(L.count(n));
+      for (let n = 1; n <= 80; n++) add(L.count(n)); // 21+ only for HIIT round tallies
       for (const ex of Object.values(M.EX)) {
         add(L.seeYou(ex.setup));
         [8, 10, 12, 15].forEach(n => add(L.setStart(ex.name, n)));

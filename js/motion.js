@@ -554,6 +554,56 @@
     return { push, get energy() { return energy; } };
   }
 
+  // ---------------------------------------------------------------- rough counts (simple HIIT moves)
+  // A timed interval still runs on the clock; this only counts for the "you did 38" at the end.
+  // Each move picks one signal that peaks once per rep (image landmarks, in torso lengths, y down),
+  // then counts swings above/below its recent average. both = count each way (side-to-side moves).
+  const T = i => { const sh = mid(i[P.lSh], i[P.rSh]), hp = mid(i[P.lHip], i[P.rHip]); return { sh, hp, len: Math.hypot(sh.x - hp.x, sh.y - hp.y) }; };
+  const SIG = {
+    feetApart: (i, t) => Math.abs(i[P.lAn].x - i[P.rAn].x) / t.len,                  // jacks, split jumps
+    kneeSwap: (i, t) => Math.abs(i[P.lKn].y - i[P.rKn].y) / t.len + Math.abs(i[P.lKn].x - i[P.rKn].x) / t.len, // high knees, climbers: one leg forward/up, then the other
+    footSwap: (i, t) => Math.abs(i[P.lAn].y - i[P.rAn].y) / t.len,                   // butt kicks, kicks, jog
+    hipsUp: (i, t) => -t.hp.y / t.len,                                                  // squat jumps, burpees
+    hipsSide: (i, t) => t.hp.x / t.len,                                                 // lateral jumps, skaters
+    handsSide: (i, t) => ((i[P.lWr].x + i[P.rWr].x) / 2 - t.hp.x) / t.len,             // twists
+    chestDown: (i, t) => t.sh.y / t.len                                                 // push-ups
+  };
+  const COUNT = {
+    jumpingJacks: { sig: 'feetApart', name: 'jumping jacks' }, starJump: { sig: 'feetApart', name: 'star jumps' },
+    plankJacks: { sig: 'feetApart', name: 'plank jacks' }, upOutJacks: { sig: 'feetApart', name: 'jacks' },
+    flyJacks: { sig: 'feetApart', name: 'fly jacks' }, stutterJacks: { sig: 'feetApart', name: 'jacks' },
+    highKnees: { sig: 'kneeSwap', name: 'high knees' }, mountainClimbers: { sig: 'kneeSwap', name: 'mountain climbers' },
+    buttKicks: { sig: 'footSwap', name: 'butt kicks' }, jog: { sig: 'footSwap', name: 'steps' },
+    squatJump: { sig: 'hipsUp', name: 'squat jumps' }, rocketSquat: { sig: 'hipsUp', name: 'rocket squats' },
+    burpee: { sig: 'hipsUp', name: 'burpees' }, squatHoldBurpee: { sig: 'hipsUp', name: 'burpees' },
+    splitJump: { sig: 'kneeSwap', name: 'split jumps' }, splitJumpSquat: { sig: 'feetApart', name: 'split jump squats' },
+    lateralJumps: { sig: 'hipsSide', both: true, name: 'lateral jumps' }, sideStepJump: { sig: 'hipsSide', both: true, name: 'jumps' },
+    russianTwist: { sig: 'handsSide', both: true, name: 'twists' }, pushup: { sig: 'chestDown', name: 'push-ups' },
+    powerSkips: { sig: 'footSwap', name: 'skips' }
+  };
+  function RoughCounter(anim) {
+    const spec = COUNT[anim];
+    if (!spec) return null;
+    const f = SIG[spec.sig], win = []; let ema = null, side = 0, count = 0, lastT = -1e9;
+    function push(t, i) {
+      if (!i) return count;
+      const tt = T(i); if (!(tt.len > .03) || vis(i[P.lHip]) < .5) return count;
+      const v = f(i, tt); ema = ema === null ? v : ema + .5 * (v - ema);
+      win.push({ t, v: ema }); while (win.length && t - win[0].t > 2500) win.shift();
+      if (win.length < 15) return count;
+      const m = win.reduce((a, b) => a + b.v, 0) / win.length, sd = Math.sqrt(win.reduce((a, b) => a + (b.v - m) * (b.v - m), 0) / win.length);
+      if (sd < .05) { side = 0; return count; } // not really moving
+      const s = ema > m + sd * .35 ? 1 : ema < m - sd * .35 ? -1 : 0;
+      if (s && s !== side) {
+        if (side && (spec.both || s === 1) && t - lastT > 180) { count++; lastT = t; }
+        side = s;
+      }
+      return count;
+    }
+    return { push, name: spec.name, get count() { return count; } };
+  }
+  const TALLY = { intro: 'That round:', more: 'More than last time!', same: 'Same as last time.', less: 'Push for a few more next round!' };
+
   // ---------------------------------------------------------------- framing
   // Is the person well placed in the camera image for this exercise? Uses image landmarks (0..1;
   // MediaPipe guesses points outside the frame with low visibility). Returns {ok, say, box}.
@@ -589,7 +639,7 @@
   // lines spoken outside the per-exercise rules (status, partial reps, tempo, set summary)
   const FIXED_LINES = ["I can't see you. Step into the frame.", 'Step back so I can see your whole body.',
     "That one didn't count. Use the full range.", "That one didn't count. Go a little deeper.", 'Slow down and control it',
-    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text), Object.values(CAL).map(f => f.text), Object.values(ACT).map(f => f.text));
+    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text), Object.values(CAL).map(f => f.text), Object.values(ACT).map(f => f.text), Object.values(TALLY));
 
-  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, Calibrator, Activity, ACT, calMap, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
+  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, Calibrator, Activity, ACT, RoughCounter, COUNT, TALLY, calMap, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
 })(typeof window !== 'undefined' ? window : globalThis);

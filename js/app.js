@@ -988,6 +988,7 @@
     if (!trainer.connected || !player) return;
     const s = player.steps[player.i];
     const ex = s.isReps && window.PulseMotion ? PulseMotion.forAnim(s.a) : null;
+    if (trainer.lastKey !== stepKey()) { trainer.prevKey = trainer.lastKey; trainer.lastKey = stepKey(); }
     trainer.j.send({ t: 'step', key: stepKey(), ex, target: s.reps || 0, name: s.n, side: s.sideLabel || '', rest: !s.a, run: player.running,
       kind: s.kind, type: player.w.type, a: s.a, dur: s.dur, repDur: s.isReps ? s.repDur : 0, alt: s.sideLabel === 'Alternate sides' });
   }
@@ -1011,6 +1012,8 @@
   function onTrainer(m) {
     if (m.t === 'hello' || m.t === 'tracking') { trainer.tracking = m.t === 'hello' ? !!m.tracking : !!m.on; refreshTrainer(); retrack(); return; }
     // effort and pace coaching on moves the camera doesn't count: only for the step it was meant for
+    // rough count for the interval that just ended: queued after the rest announcement
+    if (m.t === 'tally') { if (player && !player.finished && m.key === trainer.prevKey && Array.isArray(m.parts)) voice.say(m.parts.map(String), true); return; }
     if (m.t === 'coach') { if (player && player.running && !player.finished && m.key === stepKey() && Array.isArray(m.parts)) voice.say(m.parts.map(String), true); return; }
     if (!player || !player.tracked || player.finished) return;
     if (m.t === 'say' && Array.isArray(m.parts)) { if (!player.advanceAt) voice.say(m.parts.map(String), !m.urgent); } // quiet once the set is done

@@ -53,5 +53,14 @@ for (const [anim, side] of [['jog',true],['highKnees',true],['jumpingJacks',fals
   frames(anim, side, 5, (t,w,i)=>{ const st=act.push(t,i,16/9); if(t>2000) es.push(st.energy); if(t>(A.dur||3)*4000) per=st.period; });
   out += `${anim.padEnd(18)} energy ${(es.reduce((a,b)=>a+b,0)/es.length).toFixed(2)}  period ${per?per.toFixed(2):'-'}s (cycle ${(A.dur||3)}s)\n`;
 }
+out+='\nROUGH COUNTS (count / cycles; side view | front view)\n';
+for (const anim of Object.keys(M.COUNT)) {
+  if (!PulseAnims[anim]) { out += anim+': missing anim\n'; continue; }
+  const r = [true,false].map(side=>{ const c=M.RoughCounter(anim); let n=0; const N=8; frames(anim, side, N, (t,w,i)=>{ n=c.push(t,i); }); return (n/N).toFixed(2); });
+  out += `${anim.padEnd(18)} ${r.join(' | ')}\n`;
+}
+for (const anim of ['starJump','plankJacks','splitJumpSquat','splitJump']) { const v={}; frames(anim,false,2,(t,w,i)=>{ const len=Math.hypot((i[11].x+i[12].x)/2-(i[23].x+i[24].x)/2,(i[11].y+i[12].y)/2-(i[23].y+i[24].y)/2); const hy=-(i[23].y+i[24].y)/2/len, fa=Math.abs(i[27].x-i[28].x)/len; for (const [k,x] of [['hipsUp',hy],['feetApart',fa],['len',len],['vis',i[23].visibility]]) { v[k]=v[k]||[1e9,-1e9]; v[k][0]=Math.min(v[k][0],x); v[k][1]=Math.max(v[k][1],x);} }); out+=anim+' '+JSON.stringify(v,(k,x)=>typeof x==='number'?+x.toFixed(3):x)+'\n'; }
+for (const [anim, as] of [['childsPose','jumpingJacks'],['breathingSeated','highKnees'],['quadStretch','squatJump'],['walkInPlace','jumpingJacks']]) {
+  if (!PulseAnims[anim]) continue; const c=M.RoughCounter(as); let n=0; frames(anim, false, 4, (t,w,i)=>{ n=c.push(t,i); }); out += `negative ${anim} as ${as}: ${n}\n`; }
 document.getElementById('o').textContent=out;
 </script>

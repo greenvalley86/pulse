@@ -433,10 +433,25 @@ function activityFor(m) {
   if (m.rest || !m.kind || m.kind === 'cooldown' || m.kind === 'ready') return null;
   const mode = m.repDur ? 'tempo' : (m.type === 'hiit' || m.kind === 'warmup') ? 'effort' : null;
   if (!mode) return null;
-  return { mode, m, a: new M.Activity(), el: 0, lastT: 0, peak: 0, slowSince: 0, stillSince: 0, fastN: 0, said: -1e9, lines: 0, flagged: false, praised: false };
+  const counter = mode === 'effort' && m.kind === 'work' && m.a ? M.RoughCounter(m.a) : null;
+  return { mode, m, counter, a: new M.Activity(), el: 0, lastT: 0, peak: 0, slowSince: 0, stillSince: 0, fastN: 0, said: -1e9, lines: 0, flagged: false, praised: false };
+}
+// End of a counted interval: "That round: 38. More than last time!" (compared with the same move earlier today)
+const tallies = {};
+function sendTally() {
+  const c = pair.act;
+  if (!c || !c.counter || !pair.linked) return;
+  const n = c.counter.count, prev = tallies[c.m.a];
+  if (n < 3) return; // didn't really see it
+  tallies[c.m.a] = n;
+  const parts = [M.TALLY.intro].concat(VL.count(n));
+  if (prev !== undefined) parts.push(n > prev ? M.TALLY.more : n === prev ? M.TALLY.same : M.TALLY.less);
+  pair.h.send({ t: 'tally', key: c.m.key, parts });
+  if (TEST) (window.__said = window.__said || []).push('tally| ' + parts.join(' '));
 }
 function coachActivity(now, lm, aspect) {
   const c = pair.act, st = c.a.push(now, lm, aspect);
+  if (c.counter) c.counter.push(now, lm);
   if (c.lastT) c.el += (now - c.lastT) / 1000; // only advances while the phone isn't paused
   c.lastT = now;
   const dur = c.m.dur || 30, el = c.el, quiet = el < 4 || el > dur - 4 || now - c.said < 5000 || c.lines >= 3;
@@ -446,7 +461,7 @@ function coachActivity(now, lm, aspect) {
     const e = st.energy;
     if (el > 3) c.peak = Math.max(c.peak, e);
     const pct = c.peak ? Math.min(1, e / c.peak) : e >= .35 ? 1 : 0;
-    feedback(`Effort ${Math.round(pct * 100)}%`, pct >= .75 ? 'good' : 'fix');
+    feedback(`Effort ${Math.round(pct * 100)}%${c.counter ? ` · about ${c.counter.count} ${c.counter.name}` : ''}`, pct >= .75 ? 'good' : 'fix');
     // stopped
     if (e < .35) { c.stillSince = c.stillSince || now; if (now - c.stillSince > 2500 && say(M.ACT.move)) { c.stillSince = 0; c.flagged = true; } return; }
     c.stillSince = 0;
@@ -521,7 +536,7 @@ function onPhone(m) {
       feedback(`${m.name}${m.side ? ' · ' + m.side : ''}: ${st.target} reps. Go when you're ready.`);
     } else if (pair.tracked) pair.h.send({ t: 'sync', count: tracker.count }); // the phone reconnected mid-set
     else feedback(m.rest ? 'Rest. Your phone shows what\'s next.' : `${m.name}: follow your phone.`);
-    if (!same) pair.act = pair.tracked ? null : activityFor(m);
+    if (!same) { sendTally(); pair.act = pair.tracked ? null : activityFor(m); }
     if (SIM && sim && !same && m.a && sim.anim !== m.a) simPlay(m.a); // the sim figure acts out the phone's move
     pairUI();
   } else if (m.t === 'run') { pair.run = !!m.on; pairUI(); }
