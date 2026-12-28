@@ -62,5 +62,13 @@ for (const anim of Object.keys(M.COUNT)) {
 for (const anim of ['starJump','plankJacks','splitJumpSquat','splitJump']) { const v={}; frames(anim,false,2,(t,w,i)=>{ const len=Math.hypot((i[11].x+i[12].x)/2-(i[23].x+i[24].x)/2,(i[11].y+i[12].y)/2-(i[23].y+i[24].y)/2); const hy=-(i[23].y+i[24].y)/2/len, fa=Math.abs(i[27].x-i[28].x)/len; for (const [k,x] of [['hipsUp',hy],['feetApart',fa],['len',len],['vis',i[23].visibility]]) { v[k]=v[k]||[1e9,-1e9]; v[k][0]=Math.min(v[k][0],x); v[k][1]=Math.max(v[k][1],x);} }); out+=anim+' '+JSON.stringify(v,(k,x)=>typeof x==='number'?+x.toFixed(3):x)+'\n'; }
 for (const [anim, as] of [['childsPose','jumpingJacks'],['breathingSeated','highKnees'],['quadStretch','squatJump'],['walkInPlace','jumpingJacks']]) {
   if (!PulseAnims[anim]) continue; const c=M.RoughCounter(as); let n=0; frames(anim, false, 4, (t,w,i)=>{ n=c.push(t,i); }); out += `negative ${anim} as ${as}: ${n}\n`; }
+out+='\nHOLDS (metrics at mid-hold; result on own anim | on childsPose | on quadStretch)\n';
+const holdRun=(check, anim, side)=>{ const h=M.HoldCheck(check); const seen=new Set(); let last=null; frames(anim, side, Math.ceil(14/(PulseAnims[anim].dur||3)), (t,w,i)=>{ const e=h.push(t,w,i,16/9); if(e){ last=e.m; if(e.type!=='ok') seen.add(e.type==='fault'?e.line.id:e.type);} }); return {seen:[...seen].join(',')||'-', m:last}; };
+for (const anim of Object.keys(M.HOLD)) {
+  if (!PulseAnims[anim]) { out += anim+': missing\n'; continue; }
+  const side = PulseAnims[anim].view !== 'front';
+  const own=holdRun(anim, anim, side), m=own.m||{};
+  out += `${anim.padEnd(18)} ${own.seen.padEnd(16)} | ${holdRun(anim,'childsPose',true).seen.padEnd(14)} | ${holdRun(anim,'quadStretch',true).seen.padEnd(14)} | lean ${Math.round(m.lean)} knee ${Math.round(m.kneeMin)}-${Math.round(m.kneeMax)} hip ${Math.round(m.hipMin)}-${Math.round(m.hipMax)} elbow ${Math.round(m.elbowMin)}-${Math.round(m.elbowMax)} cross ${(m.cross||0).toFixed(2)} fig4 ${(m.fig4||0).toFixed(2)}\n`;
+}
 document.getElementById('o').textContent=out;
 </script>

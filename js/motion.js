@@ -554,6 +554,80 @@
     return { push, get energy() { return energy; } };
   }
 
+  // ---------------------------------------------------------------- holds (stretches, breathing)
+  // A few body measurements that tell the shapes of the cool-down and breathing holds apart
+  function holdMetrics(w, i, aspect) {
+    const f = frameInfo(w, i, aspect || 16 / 9);
+    const kL = kneeAngle(f, 'L'), kR = kneeAngle(f, 'R'), hL = hipAngle(f, 'L'), hR = hipAngle(f, 'R');
+    const eL = elbowAngle(f, 'L'), eR = elbowAngle(f, 'R');
+    const shW = Math.hypot(w[P.lSh].x - w[P.rSh].x, w[P.lSh].y - w[P.rSh].y, (w[P.lSh].z || 0) - (w[P.rSh].z || 0)) || .3;
+    // a wrist reaching across the body (image): how far past the middle toward the other side, in half shoulder widths
+    const mx = (i[P.lSh].x + i[P.rSh].x) / 2, half = Math.abs(i[P.lSh].x - i[P.rSh].x) / 2 || .02;
+    const over = (wr, sh) => ((i[wr].x - mx) * (i[sh].x - mx) < 0 ? Math.abs(i[wr].x - mx) / half : 0);
+    const cross = Math.max(over(P.lWr, P.lSh), over(P.rWr, P.rSh));
+    // an ankle resting on the other knee (figure four), in shoulder widths
+    const fig4 = Math.min(len(sub(w[P.lAn], w[P.rKn])), len(sub(w[P.rAn], w[P.lKn]))) / shW;
+    // knees together vs apart is noisy; heel to glute (quad stretch) shows as a tightly bent knee
+    return { lean: torsoLean(f), kneeMin: Math.min(kL, kR), kneeMax: Math.max(kL, kR), hipMin: Math.min(hL, hR), hipMax: Math.max(hL, hR),
+      elbowMax: Math.max(eL, eR), elbowMin: Math.min(eL, eR), cross, fig4, view: f.view };
+  }
+  // per animation: faults [{id, text, bad(m)}] checked in order, after a grace period, if they last ~2 s.
+  // Thresholds are generous: these are stretches, and the camera is off by 10-15 degrees anyway.
+  const HOLD = {
+    quadStretch: { setup: 'Stand side-on to the camera.', faults: [
+      { id: 'hold.heel', text: 'Pull your heel up toward your glutes', bad: m => m.kneeMin > 85 },
+      { id: 'hold.tall', text: 'Stand tall', bad: m => m.lean > 30 }] },
+    hamstringStretch: { faults: [
+      { id: 'hold.fold', text: 'Fold forward from your hips', bad: m => m.hipMin > 125 }] },
+    hipFlexorStretch: { faults: [
+      { id: 'hold.chest', text: 'Lift your chest, hips forward', bad: m => m.lean > 35 },
+      { id: 'hold.kneel', text: 'Bend your front knee, back knee down', bad: m => m.kneeMin > 130 }] },
+    crossBodyShoulder: { faults: [
+      { id: 'hold.across', text: 'Bring your arm across your chest', bad: m => m.cross < .3 }] },
+    childsPose: { faults: [
+      { id: 'hold.sink', text: 'Sink your hips back toward your heels', bad: m => m.kneeMin > 80 }] },
+    kneesToChest: { faults: [
+      { id: 'hold.hug', text: 'Hug your knees in closer', bad: m => m.hipMin > 95 }] },
+    calfStretch: { faults: [
+      { id: 'hold.back_leg', text: 'Straighten your back leg, heel down', bad: m => m.kneeMax < 155 }] },
+    chestOpener: { faults: [
+      { id: 'hold.arms', text: 'Straighten your arms behind you', bad: m => m.elbowMax < 135 }] },
+    figureFour: { faults: [
+      { id: 'hold.ankle', text: 'Cross your ankle over your knee', bad: m => m.fig4 > 1.3 }] },
+    breathingSeated: { faults: [
+      { id: 'hold.sit_tall', text: 'Sit up tall', bad: m => m.lean > 30 }] },
+    supineTwist: { faults: [] }, breathingSupine: { faults: [] }
+  };
+  const HOLD_LINES = { still: { id: 'hold.still', text: 'Stay still and breathe' }, good: { id: 'hold.good', text: 'Good, hold it there' } };
+  // events: {type:'fault'|'good'|'still', line}
+  function HoldCheck(anim) {
+    const spec = HOLD[anim];
+    if (!spec) return null;
+    const since = {}; let t0 = null, moveSince = 0, motion = 0, prevI = null, prevT = 0, okSince = 0;
+    function push(t, w, i, aspect) {
+      if (t0 === null) t0 = t;
+      if (!w || !i || vis(i[P.lHip]) < .5 && vis(i[P.rHip]) < .5) { okSince = 0; return null; }
+      // stillness: average image speed of wrists and ankles, in torso lengths per second
+      const sh = mid(i[P.lSh], i[P.rSh]), hp = mid(i[P.lHip], i[P.rHip]), tl = Math.hypot(sh.x - hp.x, sh.y - hp.y) || .1;
+      if (prevI && t > prevT) {
+        const sp = [15, 16, 27, 28, 0].reduce((a, k) => a + Math.hypot(i[k].x - prevI[k].x, i[k].y - prevI[k].y), 0) / 5 / tl / ((t - prevT) / 1000);
+        motion += (1 - Math.exp(-(t - prevT) / 600)) * (Math.min(sp, 10) - motion);
+      }
+      prevI = i.map(p => ({ x: p.x, y: p.y })); prevT = t;
+      if (t - t0 < 5000) return null; // time to get into position
+      const m = holdMetrics(w, i, aspect);
+      for (const fl of spec.faults) {
+        if (fl.bad(m)) { since[fl.id] = since[fl.id] || t; if (t - since[fl.id] > 2000) { okSince = 0; return { type: 'fault', line: fl, m }; } }
+        else since[fl.id] = 0;
+      }
+      if (motion > 1.2) { moveSince = moveSince || t; if (t - moveSince > 3000) { okSince = 0; return { type: 'still', line: HOLD_LINES.still, m }; } }
+      else moveSince = 0;
+      okSince = okSince || t;
+      return t - okSince > 4000 ? { type: 'good', line: HOLD_LINES.good, m } : { type: 'ok', m };
+    }
+    return { push, get motion() { return motion; } };
+  }
+
   // ---------------------------------------------------------------- rough counts (simple HIIT moves)
   // A timed interval still runs on the clock; this only counts for the "you did 38" at the end.
   // Each move picks one signal that peaks once per rep (image landmarks, in torso lengths, y down),
@@ -639,7 +713,7 @@
   // lines spoken outside the per-exercise rules (status, partial reps, tempo, set summary)
   const FIXED_LINES = ["I can't see you. Step into the frame.", 'Step back so I can see your whole body.',
     "That one didn't count. Use the full range.", "That one didn't count. Go a little deeper.", 'Slow down and control it',
-    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text), Object.values(CAL).map(f => f.text), Object.values(ACT).map(f => f.text), Object.values(TALLY));
+    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text), Object.values(CAL).map(f => f.text), Object.values(ACT).map(f => f.text), Object.values(TALLY), Object.values(HOLD_LINES).map(f => f.text), [].concat(...Object.values(HOLD).map(h => h.faults.map(f => f.text))));
 
-  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, Calibrator, Activity, ACT, RoughCounter, COUNT, TALLY, calMap, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
+  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, Calibrator, Activity, ACT, RoughCounter, COUNT, TALLY, HoldCheck, HOLD, holdMetrics, calMap, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -334,7 +334,7 @@ function loop() {
   }
   // paired: only count while the phone is on a move we track, and not paused
   if (!pair.linked || (pair.tracked && pair.run)) handle(tracker.push(now, world, lm, (video.videoWidth || 16) / (video.videoHeight || 9)));
-  else if (pair.act && pair.run) coachActivity(now, lm, (video.videoWidth || 16) / (video.videoHeight || 9));
+  else if (pair.act && pair.run) coachActivity(now, lm, (video.videoWidth || 16) / (video.videoHeight || 9), world);
   draw(lm);
   fpsN++; if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; checkSpeed(now);
     const info = SIM ? '' : ` · ${model.delegate}${model.kind === 'lite' ? ' lite' : ''}`;
@@ -350,6 +350,7 @@ async function startSim() {
   const anim = M.EX[st.ex].anims[0];
   simPlay(anim);
 }
+if (TEST) window.__simPlay = a => simPlay(a); // testing: act out a different move
 function simPlay(anim) {
   if (!window.PulseAnims || !window.PulseAnims[anim]) return;
   sim = { anim, C: window.PulseFigure.compile(window.PulseAnims[anim], 'female'), dur: window.PulseAnims[anim].dur || 3, t0: performance.now() };
@@ -430,8 +431,12 @@ function checkFraming(now, lm) {
 // Untracked rep moves (Pilates, some strength): coach the rhythm against the move's tempo.
 // Lines go to the phone; at most one every 7 s, never in the first or last 4 s, at most 3 per step.
 function activityFor(m) {
-  if (m.rest || !m.kind || m.kind === 'cooldown' || m.kind === 'ready') return null;
-  const mode = m.repDur ? 'tempo' : (m.type === 'hiit' || m.kind === 'warmup') ? 'effort' : null;
+  if (m.rest || !m.kind || m.kind === 'ready') return null;
+  const hold = !m.repDur && m.a ? M.HoldCheck(m.a) : null; // stretches and breathing: shape and stillness
+  if (hold) return { mode: 'hold', m, hold, a: new M.Activity(), el: 0, lastT: 0, said: -1e9, lines: 0 };
+  if (m.kind === 'cooldown') return null;
+  // effort/pace pushing doesn't fit Pilates, so its timed warm-ups are left alone
+  const mode = m.repDur ? 'tempo' : (m.type === 'hiit' || (m.kind === 'warmup' && m.type !== 'pilates')) ? 'effort' : null;
   if (!mode) return null;
   const counter = mode === 'effort' && m.kind === 'work' && m.a ? M.RoughCounter(m.a) : null;
   return { mode, m, counter, a: new M.Activity(), el: 0, lastT: 0, peak: 0, slowSince: 0, stillSince: 0, fastN: 0, said: -1e9, lines: 0, flagged: false, praised: false };
@@ -449,13 +454,23 @@ function sendTally() {
   pair.h.send({ t: 'tally', key: c.m.key, parts });
   if (TEST) (window.__said = window.__said || []).push('tally| ' + parts.join(' '));
 }
-function coachActivity(now, lm, aspect) {
+function coachActivity(now, lm, aspect, world) {
   const c = pair.act, st = c.a.push(now, lm, aspect);
   if (c.counter) c.counter.push(now, lm);
   if (c.lastT) c.el += (now - c.lastT) / 1000; // only advances while the phone isn't paused
   c.lastT = now;
   const dur = c.m.dur || 30, el = c.el, quiet = el < 4 || el > dur - 4 || now - c.said < 5000 || c.lines >= 3;
   const say = line => { if (quiet || (line === c.last && now - c.said < 12000)) return false; c.said = now; c.last = line; c.lines++; pair.h.send({ t: 'coach', key: c.m.key, parts: VL.say(line) }); if (TEST) (window.__said = window.__said || []).push('coach| ' + line.text); return true; };
+  if (c.mode === 'hold') {
+    const e = c.hold.push(now, world, lm, aspect);
+    if (!e) { feedback(st.seen ? 'Get into position…' : 'Looking for you…'); return; }
+    if (e.type === 'fault' || e.type === 'still') { feedback(e.line.text + '.', 'fix'); say(e.line); }
+    else {
+      feedback('Holding well.', 'good');
+      if (e.type === 'good' && !c.praised && now - pair.praisedAt > 60000 && say(e.line)) { c.praised = true; pair.praisedAt = now; }
+    }
+    return;
+  }
   if (!st.seen) return;
   if (c.mode === 'effort') {
     const e = st.energy;
