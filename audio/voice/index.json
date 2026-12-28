@@ -5,7 +5,7 @@
 "speed": 1.05,
 "lang": "en-us"
 },
-"count": 431,
+"count": 435,
 "clips": {
 "Jog in place.": "8b5e81fcf0d8.m4a",
 "Breathe in through your nose and out through your mouth. Stay relaxed.": "baafa3100a78.m4a",
@@ -436,6 +436,10 @@
 "You can come a little closer.": "ab41bd424d14.m4a",
 "Move toward the middle of the frame.": "51c8c26625bd.m4a",
 "Perfect. Stay right there.": "affc4cb2633e.m4a",
+"Calibration. Get into your starting position and hold still.": "03ccce30db1c.m4a",
+"Now do three slow, good reps.": "6bc8fbbcd43a.m4a",
+"Calibrated. I'll judge your reps by your own range now.": "f3c4731401a2.m4a",
+"I couldn't see enough movement. Let's try again with full, comfortable reps.": "c03a733f402b.m4a",
 "Phone connected.": "ce774096cf42.m4a",
 "Trainer connected.": "a26ad8b8dea0.m4a"
 }

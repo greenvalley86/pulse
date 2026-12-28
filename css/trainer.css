@@ -69,3 +69,10 @@ body.trainer { overflow: auto; }
 .t-frame { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 2; max-width: 86%; padding: 10px 18px; border-radius: 22px; font: 700 18px/1.25 var(--font-display); color: #fff; text-align: center; background: rgba(238, 100, 66, .88); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
 .t-frame.good { background: rgba(43, 182, 115, .92); }
 .t-btns { flex-wrap: wrap; }
+.t-cal { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-radius: var(--r-md); padding: 10px 14px; margin: -4px 0 4px; }
+.t-cal .lbl { font-weight: 600; font-size: 15px; }
+.t-cal-state { font-size: 13px; color: var(--text-2); }
+.t-cal-state.on { color: #2BB673; font-weight: 600; }
+.t-cal-btns { display: flex; align-items: center; gap: 10px; }
+.t-link { background: none; color: var(--text-2); font-size: 14px; font-weight: 600; padding: 4px; }
+.t-cal-note { margin: 0 4px 14px; }

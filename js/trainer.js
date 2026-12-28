@@ -21,7 +21,12 @@ const store = (() => { try { return JSON.parse(localStorage.getItem('pulse.train
 const st = { ex: store.ex || SIM || 'squat', target: store.target || 12, voice: store.voice !== false, skel: store.skel !== false, pair: !!store.pair, code: store.code || '', cam: store.cam || '' };
 const persist = () => { try { localStorage.setItem('pulse.trainer', JSON.stringify(st)); } catch (e) { /* ignore */ } };
 
-let tracker = new M.Tracker(st.ex), landmarker = null, running = false, lastVideoT = -1;
+// calibration per exercise, kept on this device: { squat: { rest, peak, at } }
+const calStore = (() => { try { return JSON.parse(localStorage.getItem('pulse.trainer.cal')) || {}; } catch (e) { return {}; } })();
+const saveCal = () => { try { localStorage.setItem('pulse.trainer.cal', JSON.stringify(calStore)); } catch (e) { /* ignore */ } };
+const newTracker = () => new M.Tracker(st.ex, { cal: calStore[st.ex] });
+let calib = null, calStartAt = 0; // a running calibration, and when it starts listening
+let tracker = newTracker(), landmarker = null, running = false, lastVideoT = -1;
 // phone pairing: linked = a phone is connected; step = the phone's current step; tracked = it's a move we count
 const pair = { h: null, linked: false, step: null, run: true, tracked: false };
 // framing helper: right after the camera starts, coach the person into a good spot before counting matters
@@ -65,6 +70,7 @@ if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { voice
 function renderPicker() {
   $('#exPick').innerHTML = Object.entries(M.EX).map(([k, e]) => `<button class="press ${k === st.ex ? 'on' : ''}" data-ex="${k}">${e.name}</button>`).join('');
   $('#setup').textContent = M.EX[st.ex].setup;
+  calUI();
   $('#targetSeg').innerHTML = [8, 10, 12, 15].map(n => `<button class="${n === st.target ? 'on' : ''}" data-t="${n}">${n}</button>`).join('');
   $('#voiceSw').classList.toggle('on', st.voice); $('#skelSw').classList.toggle('on', st.skel);
   updateCount();
@@ -89,7 +95,7 @@ function flash(text, kind) {
 }
 function status(text, kind) { const el = $('#status'); el.textContent = text; el.className = 't-status chip ' + (kind || ''); }
 function resetSet(announce) {
-  tracker = new M.Tracker(st.ex); reps = []; setDone = false; updateCount();
+  tracker = newTracker(); reps = []; setDone = false; updateCount();
   feedback('Feedback appears here as you move.');
   if (announce && running) voice.say(VL.setStart(M.EX[st.ex].name, st.target), true);
 }
@@ -97,6 +103,7 @@ function resetSet(announce) {
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.ex && pair.linked && pair.step) return; // the phone picks the move
+  if (b.dataset.ex && calib) stopCal();
   if (b.dataset.ex) { st.ex = b.dataset.ex; persist(); renderPicker(); resetSet(true); if (running) startFraming(); }
   else if (b.dataset.t) { st.target = +b.dataset.t; persist(); renderPicker(); }
   else if (b.id === 'voiceSw') { st.voice = !st.voice; persist(); renderPicker(); if (!st.voice) { speechSynthesis.cancel(); window.PulseVoice.stop(); } }
@@ -105,6 +112,8 @@ document.addEventListener('click', e => {
   else if (b.id === 'startCam') start();
   else if (b.id === 'stopCam') stop();
   else if (b.id === 'frameBtn' && running) startFraming();
+  else if (b.id === 'calBtn') startCal();
+  else if (b.id === 'calClear') { delete calStore[st.ex]; saveCal(); resetSet(false); calUI(); feedback('Back to standard ranges for ' + M.EX[st.ex].name.toLowerCase() + '.'); }
   else if (b.id === 'pairBtn') { voice.unlock(); pair.h ? stopPairing() : startPairing(); }
 });
 
@@ -159,7 +168,7 @@ function draw(lm) {
     ctx.fillStyle = i < 11 ? '#fff' : (i % 2 ? '#EC3898' : '#EE6442'); ctx.fill();
   }
   // live value of the joint being tracked
-  const sig = tracker.signal;
+  const sig = calib ? calib.signal : tracker.raw; // the real measured angle (not the calibrated scale)
   if (sig !== null) {
     const key = { squat: [25, 26], reverseLunge: [25, 26], gluteBridge: [23, 24], bicepCurl: [13, 14], bentOverRow: [13, 14], shoulderPress: [13, 14], wallPushup: [13, 14] }[st.ex];
     const p = (lm[key[0]].visibility || 1) >= (lm[key[1]].visibility || 1) ? lm[key[0]] : lm[key[1]];
@@ -263,6 +272,7 @@ function stop() {
   $('#loadNote').textContent = 'Camera off.';
   $('#empty').style.display = ''; $('#stopCam').hidden = true; $('#frameBtn').hidden = true;
   frame.on = false; $('#frameTip').hidden = true;
+  if (calib) stopCal();
   $('#stage').classList.remove('on');
   status('Camera off', '');
   if (pair.linked) pair.h.send({ t: 'tracking', on: false }); // the phone goes back to its timer
@@ -284,6 +294,10 @@ function loop() {
   } else { raf(loop); return; }
   lastLm = lm;
   if (frame.on) checkFraming(now, lm);
+  if (calib) {
+    if (now >= calStartAt) onCal(calib.push(now, world, lm, (video.videoWidth || 16) / (video.videoHeight || 9)));
+    draw(lm); raf(loop); return; // no counting while calibrating
+  }
   // paired: only count while the phone is on a move we track, and not paused
   if (!pair.linked || (pair.tracked && pair.run)) handle(tracker.push(now, world, lm, (video.videoWidth || 16) / (video.videoHeight || 9)));
   draw(lm);
@@ -311,6 +325,38 @@ function simFrame(now) {
   });
   put(0, S.C, 0);
   return { w, i };
+}
+
+// ---------------------------------------------------------------- calibration
+// Three good reps teach the trainer your range for this move (see PulseMotion.Calibrator).
+function calUI() {
+  const c = calStore[st.ex], s = $('#calState');
+  s.textContent = calib ? 'Calibrating…' : c ? `Calibrated to you · ${new Date(c.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : 'Standard ranges';
+  s.className = 't-cal-state ' + (c && !calib ? 'on' : '');
+  $('#calBtn').textContent = calib ? 'Cancel' : c ? 'Redo' : 'Calibrate';
+  $('#calClear').hidden = !c || !!calib;
+}
+function startCal() {
+  if (calib) { stopCal(); feedback('Calibration cancelled.'); return; }
+  if (!running) { feedback('Start the camera first, then calibrate.', 'fix'); return; }
+  frame.on = false; $('#frameTip').hidden = true;
+  calib = new M.Calibrator(st.ex); calStartAt = performance.now() + 3500; // after the instruction
+  feedback('Get into your starting position and hold still.');
+  voice.say(VL.say({ text: 'Calibration. Get into your starting position and hold still.' }), true, true);
+  calUI();
+}
+function stopCal() { calib = null; calUI(); }
+function onCal(events) {
+  for (const e of events) {
+    if (e.stage === 'go') { feedback('Now 3 slow, good reps.'); voice.say(VL.say(e.say), true, true); }
+    else if (e.stage === 'rep') { flash(String(e.count), 'good'); voice.say(VL.count(e.count), true, true); }
+    else if (e.stage === 'done') {
+      calStore[st.ex] = Object.assign(e.cal, { at: Date.now() }); saveCal();
+      calib = null; resetSet(false); calUI();
+      feedback(`Calibrated: your range is ${Math.abs(e.cal.peak - e.cal.rest)}°.`, 'good');
+      setTimeout(() => voice.say(VL.say(e.say), false, true), 900);
+    } else if (e.stage === 'fail') { calib = null; calUI(); feedback(e.say.text, 'fix'); voice.say(VL.say(e.say), true, true); }
+  }
 }
 
 // ---------------------------------------------------------------- framing helper

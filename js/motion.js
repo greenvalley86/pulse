@@ -88,6 +88,7 @@
   const EX = {
     squat: {
       name: 'Squat', anims: ['bandSquat', 'squat', 'gentleSquat'],
+      ideal: [172, 85], // [start, end] of a good rep in this scale; calibration maps your range onto it
       setup: 'Stand side-on to the camera, about 2–3 metres away, with your whole body in view.',
       need: ['hip', 'kn', 'an'], dir: 'lower', rest: 160, peak: 125, partial: 148,
       signal: f => bothSides(f, kneeAngle, ['hip', 'kn', 'an']),
@@ -104,6 +105,7 @@
     },
     gluteBridge: {
       name: 'Glute bridge', anims: ['gluteBridge', 'shoulderBridge'],
+      ideal: [125, 178], // [start, end] of a good rep in this scale; calibration maps your range onto it
       setup: 'Lie side-on to the camera with your knees bent. Put the laptop low, near floor level.',
       need: ['sh', 'hip', 'kn'], dir: 'higher', rest: 145, peak: 160, partial: 152,
       signal: f => bothSides(f, hipAngle, ['sh', 'hip', 'kn']),
@@ -119,6 +121,7 @@
     },
     bicepCurl: {
       name: 'Biceps curl', anims: ['bicepCurl'],
+      ideal: [165, 45], // [start, end] of a good rep in this scale; calibration maps your range onto it
       setup: 'Face the camera or stand side-on, with your arms and hips in view.',
       need: ['sh', 'el', 'wr'], dir: 'lower', rest: 140, peak: 75, partial: 110,
       signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
@@ -136,6 +139,7 @@
     },
     reverseLunge: {
       name: 'Reverse lunge', anims: ['reverseLunge'],
+      ideal: [172, 95], // [start, end] of a good rep in this scale; calibration maps your range onto it
       setup: 'Stand side-on to the camera with room to step back.',
       need: ['hip', 'kn', 'an'], dir: 'lower', rest: 158, peak: 115, partial: 140,
       // the bending (front) knee drives the count
@@ -154,6 +158,7 @@
     },
     bentOverRow: {
       name: 'Bent-over row', anims: ['bentOverRow'],
+      ideal: [165, 85], // [start, end] of a good rep in this scale; calibration maps your range onto it
       setup: 'Stand side-on to the camera and hinge forward with a flat back, your whole body in view.',
       need: ['sh', 'el', 'wr', 'hip'], dir: 'lower', rest: 150, peak: 118, partial: 136,
       signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
@@ -171,6 +176,7 @@
     },
     shoulderPress: {
       name: 'Shoulder press', anims: ['shoulderPress'],
+      ideal: [80, 172], // [start, end] of a good rep in this scale; calibration maps your range onto it
       setup: 'Face the camera or stand side-on, with your arms and hips in view.',
       need: ['sh', 'el', 'wr'], dir: 'higher', rest: 115, peak: 150, partial: 132,
       signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
@@ -187,6 +193,7 @@
     },
     wallPushup: {
       name: 'Wall push-up', anims: ['wallPushup'],
+      ideal: [172, 95], // [start, end] of a good rep in this scale; calibration maps your range onto it
       setup: 'Stand side-on to the camera with the wall beside you, your whole body in view.',
       need: ['sh', 'el', 'wr', 'hip', 'an'], dir: 'lower', rest: 150, peak: 115, partial: 135,
       signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
@@ -211,6 +218,8 @@
   function Tracker(key, opts) {
     const ex = EX[key];
     opts = opts || {};
+    const map = opts.cal ? calMap(ex, opts.cal) : null; // your calibrated range -> the scale the rules use
+    let rawSig = null;
     const lower = ex.dir === 'lower';
     const past = (v, th) => (lower ? v < th : v > th);   // further into the rep than th
     const before = (v, th) => (lower ? v > th : v < th);  // back toward rest past th
@@ -236,7 +245,8 @@
         return out;
       }
       lostSince = null;
-      const raw = ex.signal(f);
+      rawSig = ex.signal(f);
+      const raw = map ? map(rawSig) : rawSig;
       sm = sm === null ? raw : sm + alpha * (raw - sm);
       const v = sm;
       if (!rep) rep = newRep(t);
@@ -277,9 +287,75 @@
     }
     return {
       key, ex, push,
-      get count() { return count; }, get state() { return state; }, get signal() { return sm; },
+      get count() { return count; }, get state() { return state; }, get signal() { return sm; }, get raw() { return rawSig; }, calibrated: !!map,
       reset() { sm = null; state = 'rest'; count = 0; rep = null; restExt = null; praiseI = 0; lastPartialT = -1e9; }
     };
+  }
+
+  // ---------------------------------------------------------------- calibration
+  // Bodies, mobility and camera angles differ (and single-camera angles can be 10-15 degrees off), so
+  // three good reps set *your* start and end of a rep. The tracker then maps your range linearly onto
+  // ex.ideal, and every count threshold and depth rule works on that scale. Rules that don't depend on
+  // the main joint (torso lean, hinge, elbow drift, body line) are unchanged.
+  function calMap(ex, cal) {
+    const [a, b] = ex.ideal, k = (b - a) / (cal.peak - cal.rest);
+    return v => a + (v - cal.rest) * k;
+  }
+  const CAL = {
+    hold: { id: 'cal.hold', text: 'Calibration. Get into your starting position and hold still.' },
+    go: { id: 'cal.go', text: 'Now do three slow, good reps.' },
+    done: { id: 'cal.done', text: "Calibrated. I'll judge your reps by your own range now." },
+    fail: { id: 'cal.fail', text: "I couldn't see enough movement. Let's try again with full, comfortable reps." }
+  };
+  // push(t, w, i, aspect) -> events {type:'cal', stage:'go'|'rep'|'done'|'fail', count?, cal?, say?}
+  function Calibrator(key) {
+    const ex = EX[key], lower = ex.dir === 'lower';
+    const idealRange = Math.abs(ex.ideal[1] - ex.ideal[0]);
+    let sm = null, holdT = null, holdVals = [], rest = null, inRep = false, ext = null, reps = [], t0 = null, done = false;
+    const away = v => Math.abs(v - rest); // either way: if they held the end position, the reps come back to it
+    const median = a => { const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+    function finish(out, ok) {
+      done = true;
+      if (!ok) { out.push({ type: 'cal', stage: 'fail', say: CAL.fail }); return out; }
+      let cal = { rest: Math.round(rest), peak: Math.round(median(reps)) };
+      // held the end of the rep instead of the start: swap
+      if (lower ? cal.peak > cal.rest : cal.peak < cal.rest) cal = { rest: cal.peak, peak: cal.rest };
+      // shallow "reps" would teach it to accept anything: need at least half of a textbook range
+      if (Math.abs(cal.peak - cal.rest) < idealRange * .5) out.push({ type: 'cal', stage: 'fail', say: CAL.fail });
+      else out.push({ type: 'cal', stage: 'done', cal, say: CAL.done });
+      return out;
+    }
+    function push(t, w, i, aspect) {
+      const out = [];
+      if (done) return out;
+      if (t0 === null) t0 = t;
+      if (t - t0 > 60000) return finish(out, false);
+      if (!w || !i) return out;
+      const f = frameInfo(w, i, aspect || 16 / 9);
+      if (!ex.need.every(k => vis(f.i[SIDE[f.side][k]]) > .5)) return out;
+      const raw = ex.signal(f);
+      sm = sm === null ? raw : sm + .45 * (raw - sm);
+      if (rest === null) {
+        // hold still ~1 s in the start position (restart the hold if they move)
+        if (holdT === null || Math.abs(sm - median(holdVals)) > 12) { holdT = t; holdVals = []; }
+        holdVals.push(sm);
+        if (t - holdT > 1000) { rest = median(holdVals); out.push({ type: 'cal', stage: 'go', say: CAL.go }); }
+        return out;
+      }
+      const d = away(sm);
+      if (!inRep && d > 25) { inRep = true; ext = sm; }
+      if (inRep) {
+        if (Math.abs(sm - rest) > Math.abs(ext - rest)) ext = sm;
+        if (d < 10) {
+          inRep = false; reps.push(ext);
+          rest = rest * .7 + sm * .3; // drift with small changes in stance
+          out.push({ type: 'cal', stage: 'rep', count: reps.length });
+          if (reps.length >= 3) return finish(out, true);
+        }
+      }
+      return out;
+    }
+    return { key, push, get signal() { return sm; } };
   }
 
   // ---------------------------------------------------------------- framing
@@ -317,7 +393,7 @@
   // lines spoken outside the per-exercise rules (status, partial reps, tempo, set summary)
   const FIXED_LINES = ["I can't see you. Step into the frame.", 'Step back so I can see your whole body.',
     "That one didn't count. Use the full range.", "That one didn't count. Go a little deeper.", 'Slow down and control it',
-    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text));
+    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text), Object.values(CAL).map(f => f.text));
 
-  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
+  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, Calibrator, calMap, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
 })(typeof window !== 'undefined' ? window : globalThis);
