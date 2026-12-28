@@ -6,11 +6,12 @@
 
   // ---------------------------------------------------------------- state
   const KEY = 'pulse.v1';
-  const DEFAULTS = { body: 'female', sound: true, voice: true, rest: 40, silentSound: true, coachVoice: 'natural', trainerCode: '', camView: true, camMirror: true, units: 'imperial', sex: '', age: null, heightCm: null, weightKg: null };
+  const DEFAULTS = { body: 'female', sound: true, voice: true, rest: 40, silentSound: true, coachVoice: 'natural', trainerCode: '', formLevel: 'normal', camView: true, camMirror: true, units: 'imperial', sex: '', age: null, heightCm: null, weightKg: null };
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
   const saved = load();
   // history: { 'YYYY-MM-DD': [workoutId, ...] } kept forever. mins: actual minutes per day (newer entries).
-  const state = { settings: Object.assign({}, DEFAULTS, saved.settings || {}), history: saved.history || {}, mins: saved.mins || {}, kcal: saved.kcal || {}, lastBackup: saved.lastBackup || null };
+  // form: { 'YYYY-MM-DD': [{ w, ex, n, good, total, avg, top }] } set summaries from the camera trainer
+  const state = { settings: Object.assign({}, DEFAULTS, saved.settings || {}), form: saved.form || {}, history: saved.history || {}, mins: saved.mins || {}, kcal: saved.kcal || {}, lastBackup: saved.lastBackup || null };
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ } }
 
   // ---------------------------------------------------------------- utils
@@ -413,13 +414,14 @@
         ${total ? `<div class="mixbar">${bar}</div>` : ''}
         ${['hiit', 'strength', 'pilates'].map(t => `<div class="cell"><div class="lbl"><span class="dotk" style="background:${TYPE[t].color}"></span>${TYPE[t].label}</div><div class="hint">${byType[t]}${total ? ' · ' + Math.round(byType[t] / total * 100) + '%' : ''}</div></div>`).join('')}
       </div>
+      ${formTrendsHTML()}
       <p class="group-foot">Streaks count workout days in a row. Scheduled rest days don't break them. Back up your progress in Settings.</p>
     </div>${tabbar('progress')}`;
   }
 
   // ---------------------------------------------------------------- backup
   function backupBlob() {
-    const data = { app: 'PULSE', format: 1, exportedAt: new Date().toISOString(), settings: state.settings, history: state.history, mins: state.mins, kcal: state.kcal };
+    const data = { app: 'PULSE', format: 1, exportedAt: new Date().toISOString(), settings: state.settings, history: state.history, mins: state.mins, kcal: state.kcal, form: state.form };
     return new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
   }
   async function exportBackup() {
@@ -453,6 +455,10 @@
       if (tm > 0 && tm < 600) state.mins[k] = Math.max(state.mins[k] || 0, Math.round(tm));
       const tc = data.kcal && +data.kcal[k];
       if (tc > 0 && tc < 5000) state.kcal[k] = Math.max(state.kcal[k] || 0, Math.round(tc));
+    }
+    // camera trainer set summaries: take a day's list from the backup if this device has none for that day
+    if (data.form && typeof data.form === 'object') for (const k of Object.keys(data.form)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(data.form[k]) && !state.form[k]) state.form[k] = data.form[k].filter(r => r && typeof r.n === 'string').slice(0, 100);
     }
     save(); route();
     toast(added ? `Restored ${added} workout${added === 1 ? '' : 's'}` : 'Already up to date');
@@ -496,6 +502,7 @@
       <div class="group-h">Camera trainer</div>
       <div class="group glass">
         <div class="cell"><div><div class="lbl">Trainer</div><div class="hint" data-trainer-state>${esc(trainerHint())}</div></div>${st.trainerCode ? '<button class="btn-mini press" data-pair="off">Unpair</button>' : '<button class="btn-mini press" data-pair="on">Pair</button>'}</div>
+        <div class="cell"><div><div class="lbl">Form coaching</div><div class="hint">${({ relaxed: 'Only bigger form issues, once they repeat', normal: 'Every form and tempo call', strict: 'Every call, and fatigue checks trip sooner' })[st.formLevel] || ''}</div></div>${seg('formLevel', ['relaxed', 'normal', 'strict'], v => v[0].toUpperCase() + v.slice(1))}</div>
         <div class="cell"><div><div class="lbl">Show camera view</div><div class="hint">See yourself with the tracking lines during a workout</div></div>${sw('camView')}</div>
       </div>
       <p class="group-foot">Open ${esc(trainerUrl())} on a laptop or a spare phone and tap Pair phone. Its camera counts your reps and checks your form on most strength moves and several Pilates moves. Your phone speaks the feedback and moves on when the set is done. With Show camera view on, a small live view goes straight from the trainer to this phone during a workout and is never recorded or uploaded.</p>
@@ -999,8 +1006,32 @@
           <div class="stat"><b>${minsDone}</b><span>${minsDone === 1 ? 'minute' : 'minutes'}</span></div>
           ${kc ? `<div class="stat"><b>≈${kc}</b><span>kcal</span></div>` : `<div class="stat"><b>${works}</b><span>moves</span></div>`}
           <div class="stat"><b>${weekCount}</b><span>this week</span></div></div>
+        ${formSummaryHTML(p.formSets)}
         <button class="btn-primary" data-p="finish">Done</button>
       </div>`;
+  }
+  // Progress: per move, the share of good reps in the latest session vs the sessions before it
+  function formTrendsHTML() {
+    const by = {};
+    Object.keys(state.form).sort().forEach(k => state.form[k].forEach(r => {
+      const m = by[r.n] = by[r.n] || {}; const d = m[k] = m[k] || { good: 0, total: 0 }; d.good += r.good; d.total += r.total;
+    }));
+    const rows = Object.entries(by).map(([n, days]) => {
+      const ks = Object.keys(days).sort(), pct = d => d.total ? d.good / d.total : 0;
+      const last = pct(days[ks[ks.length - 1]]), prev = ks.slice(-6, -1).map(k => pct(days[k]));
+      const before = prev.length ? prev.reduce((a, b) => a + b, 0) / prev.length : null;
+      return { n, last, before, sessions: ks.length, date: ks[ks.length - 1] };
+    }).sort((a, b) => b.date.localeCompare(a.date) || a.n.localeCompare(b.n)).slice(0, 12);
+    if (!rows.length) return '';
+    const trend = r => r.before === null ? 'first session' : r.last - r.before > .08 ? '▲ improving' : r.before - r.last > .08 ? '▼ down from ' + Math.round(r.before * 100) + '%' : 'steady';
+    return `<div class="section-h"><h3>Form</h3><span class="foot">camera trainer, good reps</span></div>
+      <div class="group glass">${rows.map(r => `<div class="cell"><div><div class="lbl">${esc(r.n)}</div><div class="hint">${r.sessions} session${r.sessions === 1 ? '' : 's'} · ${trend(r)}</div></div><b class="form-pct">${Math.round(r.last * 100)}%</b></div>`).join('')}</div>`;
+  }
+  // camera trainer set summaries for the finish screen: one line per set
+  function formSummaryHTML(sets) {
+    if (!sets || !sets.length) return '';
+    const good = sets.reduce((a, s) => a + s.good, 0), total = sets.reduce((a, s) => a + s.total, 0);
+    return `<div class="form-sum"><div class="eyebrow">Form · ${good} of ${total} reps good</div>${sets.map(s => `<div class="fs-row"><b>${esc(s.n)}</b><span>${s.good}/${s.total}${s.top[0] ? ' · ' + esc(s.top[0][0].toLowerCase()) : ''}</span></div>`).join('')}</div>`;
   }
 
   // ---------------------------------------------------------------- laptop trainer (js/link.js)
@@ -1042,7 +1073,7 @@
     const ex = s.isReps && window.PulseMotion ? PulseMotion.forAnim(s.a) : null;
     if (trainer.lastKey !== stepKey()) { trainer.prevKey = trainer.lastKey; trainer.lastKey = stepKey(); }
     trainer.j.send({ t: 'step', key: stepKey(), ex, target: s.reps || 0, name: s.n, side: s.sideLabel || '', rest: !s.a, run: player.running,
-      kind: s.kind, type: player.w.type, a: s.a, cycle: window.PulseAnims && PulseAnims[s.a] ? PulseAnims[s.a].dur || 3 : 0, dur: s.dur, repDur: s.isReps ? s.repDur : 0, alt: s.sideLabel === 'Alternate sides' });
+      kind: s.kind, type: player.w.type, a: s.a, cycle: window.PulseAnims && PulseAnims[s.a] ? PulseAnims[s.a].dur || 3 : 0, dur: s.dur, repDur: s.isReps ? s.repDur : 0, alt: s.sideLabel === 'Alternate sides', level: state.settings.formLevel });
   }
   function stepKey() { return player.w.id + ':' + player.startedAt + ':' + player.i; }
   function sendRun() { if (trainer.connected && player) trainer.j.send({ t: 'run', on: player.running }); }
@@ -1072,7 +1103,16 @@
     if (m.t === 'say' && Array.isArray(m.parts)) { if (!player.advanceAt) voice.say(m.parts.map(String), !m.urgent); } // quiet once the set is done
     else if (m.t === 'rep' || m.t === 'sync') { player.trackCount = +m.count || 0; player.trackHalf = 0; }
     else if (m.t === 'peak') player.trackHalf = 1;
-    else if (m.t === 'done') player.advanceAt = Date.now() + 2800; // let "Set complete" play, then move on
+    else if (m.t === 'done') {
+      player.advanceAt = Date.now() + 2800; // let "Set complete" play, then move on
+      if (m.key === stepKey() && m.total > 0) {
+        const top = Array.isArray(m.top) ? m.top.filter(x => Array.isArray(x)).map(x => [String(x[0]).slice(0, 80), +x[1] || 0]) : [];
+        const rec = { w: player.w.id, ex: String(m.ex || ''), n: String(player.steps[player.i].n || m.name).slice(0, 40), good: +m.good || 0, total: +m.total || 0, avg: +m.avg || 0, top };
+        const k = dateKey(today()); (state.form[k] = state.form[k] || []).push(rec); save();
+        player.formSets = (player.formSets || []).concat(rec);
+        toast(`${rec.good} of ${rec.total} good reps${top[0] ? ' · ' + top[0][0].toLowerCase() + ' ×' + top[0][1] : ''}`);
+      }
+    }
   }
   function connectTrainer() {
     if (trainer.j || !state.settings.trainerCode || !window.PulseLink) return;

@@ -41,6 +41,12 @@ function calibrate(key, anim, side){ const K=new M.Calibrator(key); let res=null
   frames(anim, side, 5, (t,w,i)=>{ for (const e of K.push(1500+t,w,i,16/9)) { ev.push(e.stage+(e.count||'')); if (e.stage==='done'||e.stage==='fail') { res=e; return false; } } });
   return {res, ev}; }
 function track(key, anim, side, cal){ const T=new M.Tracker(key,{cal}); const ev=[]; frames(anim, side, 6, (t,w,i)=>{ for (const e of T.push(t,w,i,16/9)) if(e.type==='rep') ev.push(e.say.id); else if(e.type==='partial') ev.push('PARTIAL'); }); return T.count+' reps: '+[...new Set(ev)].join(', '); }
+out+='\nTEMPO (squat animation re-timed)\n';
+for (const [label, warp] of [['drops fast, rises slow', p=>p<.15?p/.15*.5:.5+(p-.15)/.85*.5], ['even', p=>p], ['slow down, fast up', p=>p<.8?p/.8*.5:.5+(p-.8)/.2*.5]]) {
+  const A=PulseAnims.squat, C=compile(A,'female'), T=new M.Tracker('squat'); let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647; const ev=[];
+  const D=2600; for (let k=0;k<D*6/33;k++){ const t=k*33, ph=(t%D)/D; const fr=evaluate(C, warp(ph)); const {w,i}=lm(fr.S,true,.006,rnd); for (const e of T.push(t,w,i,16/9)) if(e.type==='rep') ev.push(e.say.id+'('+Math.round(e.eccT)+'/'+Math.round(e.conT)+')'); }
+  out += label.padEnd(24)+ev.join(' ')+'\n';
+}
 out+='\nCALIBRATION\n';
 for (const [key, calAnim, trackAnim, side] of [['squat','gentleSquat','gentleSquat',true],['squat','gentleSquat','bandSquat',true],['squat','bandSquat','gentleSquat',true],['squat','hipHinge','bandSquat',true],['bentOverRow','bentOverRow','bentOverRow',true],['wallPushup','wallPushup','wallPushup',true],['shoulderPress','shoulderPress','shoulderPress',false],['gluteBridge','gluteBridge','gluteBridge',true],['reverseLunge','reverseLunge','reverseLunge',true],['bicepCurl','bicepCurl','bicepCurl',true]]) {
   const c = calibrate(key, calAnim, side);

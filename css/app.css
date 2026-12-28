@@ -374,3 +374,10 @@ svg { display: block; }
 .cam-view[hidden] { display: none; }
 .cam-chip::before { content: ""; width: 7px; height: 7px; border-radius: 4px; background: var(--text-3); }
 .cam-chip.on::before { background: #3DDC84; box-shadow: 0 0 6px #3DDC84; }
+
+/* camera trainer form summary (finish screen) and per-move form (progress) */
+.form-sum { width: 100%; margin: 6px 0 16px; text-align: left; }
+.form-sum .eyebrow { margin-bottom: 6px; }
+.fs-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--sep, rgba(0,0,0,.08)); font-size: 14px; }
+.fs-row span { color: var(--text-2); text-align: right; }
+.form-pct { font: 700 17px var(--font-round); color: var(--text); }

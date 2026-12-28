@@ -29,7 +29,7 @@ const persist = () => { try { localStorage.setItem('pulse.trainer', JSON.stringi
 // calibration per exercise, kept on this device: { squat: { rest, peak, at } }
 const calStore = (() => { try { return JSON.parse(localStorage.getItem('pulse.trainer.cal')) || {}; } catch (e) { return {}; } })();
 const saveCal = () => { try { localStorage.setItem('pulse.trainer.cal', JSON.stringify(calStore)); } catch (e) { /* ignore */ } };
-const newTracker = () => new M.Tracker(st.ex, { cal: calStore[st.ex] });
+const newTracker = () => new M.Tracker(st.ex, { cal: calStore[st.ex], level: st.level || 'normal' });
 let calib = null, calStartAt = 0; // a running calibration, and when it starts listening
 let tracker = newTracker(), landmarker = null, running = false, lastVideoT = -1;
 // phone pairing: linked = a phone is connected; step = the phone's current step; tracked = it's a move we count
@@ -102,7 +102,7 @@ function flash(text, kind) {
 }
 function status(text, kind) { const el = $('#status'); el.textContent = text; el.className = 't-status chip ' + (kind || ''); }
 function resetSet(announce) {
-  tracker = newTracker(); reps = []; setDone = false; updateCount();
+  tracker = newTracker(); reps = []; setDone = false; setFlags = {}; updateCount();
   feedback('Feedback appears here as you move.');
   if (announce && running) voice.say(VL.setStart(M.EX[st.ex].name, st.target), true);
 }
@@ -142,8 +142,12 @@ function handle(events) {
         feedback(`Set complete · form ${avg}`, 'good');
         const bal = noteBalance();
         if (bal) { line.push(bal.text); feedback(`Set complete · form ${avg} · ${bal.even ? 'sides even' : bal.weak + ' side ' + Math.round(bal.gap) + '% less range'}`, 'good'); }
-        if (pair.linked) pair.h.send({ t: 'done', avg });
-      } else line = line.concat(VL.say(e.say));
+        if (pair.linked) pair.h.send(Object.assign({ t: 'done', avg, key: pair.step && pair.step.key, ex: st.ex, name: M.EX[st.ex].name }, setSummary(), bal ? { balance: bal.text } : {}));
+      } else {
+        const set = setCheck();
+        line = line.concat(VL.say(set && !e.faults.length ? set : e.say));
+        if (set && !e.faults.length) feedback(set.text, 'fix');
+      }
       voice.say(line, true);
     } else if (e.type === 'partial') { feedback(e.say.text, 'fix'); flash('✕', 'fix'); voice.say(VL.say(e.say), true); }
     else if (e.type === 'status') { if (frame.on) continue; feedback(e.say.text, 'fix'); voice.say(VL.say(e.say)); }
@@ -468,6 +472,30 @@ function checkFraming(now, lm) {
   }
 }
 
+// ---------------------------------------------------------------- set-level checks and summary
+// Fatigue within a set: the last 3 reps against reps 2-4 (range and speed), once each per set.
+// Thresholds follow the strictness setting.
+const SET_TH = { relaxed: [.3, .55], normal: [.2, .65], strict: [.12, .75] };
+let setFlags = {};
+function setCheck() {
+  if (reps.length < 7) return null;
+  const [shallow, fast] = SET_TH[st.level || 'normal'] || SET_TH.normal;
+  const avg = (a, k) => a.reduce((s, r) => s + (r[k] || 0), 0) / a.length;
+  const early = reps.slice(1, 4), late = reps.slice(-3);
+  if (!setFlags.shallow && avg(late, 'range') < avg(early, 'range') * (1 - shallow)) { setFlags.shallow = true; return M.SET_LINES.shallower; }
+  if (!setFlags.fast && avg(late, 'dur') < avg(early, 'dur') * fast) { setFlags.fast = true; return M.SET_LINES.faster; }
+  return null;
+}
+// what the phone shows and keeps after a set: good reps, the most common faults, the lowering speed
+function setSummary() {
+  const counts = {};
+  reps.forEach(r => r.faults.forEach(f => { counts[f.text] = (counts[f.text] || 0) + 1; }));
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 2);
+  const ecc = reps.filter(r => r.eccT).map(r => r.eccT);
+  return { good: reps.filter(r => !r.faults.length).length, total: reps.length, top, ecc: ecc.length ? Math.round(ecc.reduce((a, b) => a + b, 0) / ecc.length) : 0,
+    flags: Object.keys(setFlags) };
+}
+
 // ---------------------------------------------------------------- left / right balance
 // One-sided sets ("Left side", then "Right side" from the phone): compare the average range of motion.
 // Reps 2+ only (the first often starts from a different spot). Kept for this page session.
@@ -626,6 +654,7 @@ function onPhone(m) {
     const same = pair.step && pair.step.key === m.key;
     pair.step = m; pair.run = m.run !== false;
     pair.tracked = !!(m.ex && M.EX[m.ex]);
+    if (m.level && m.level !== st.level) { st.level = m.level; persist(); } // form coaching strictness, set on the phone
     if (pair.tracked && !same) {
       st.ex = m.ex; st.target = m.target || st.target; renderPicker(); resetSet(false);
       feedback(`${m.name}${m.side ? ' · ' + m.side : ''}: ${st.target} reps. Go when you're ready.`);

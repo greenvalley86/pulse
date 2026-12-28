@@ -75,6 +75,16 @@
   const workSide = f => (hipAngle(f, 'L') >= hipAngle(f, 'R') ? 'L' : 'R');
   // ...or the one whose knee is lifted higher (world y points down)
   const liftedSide = f => (f.w[P.lKn].y <= f.w[P.rKn].y ? 'L' : 'R');
+  // both arms bending together (front view only; side-on one arm hides the other): elbow angle gap
+  const armLag = f => (f.view === 'front' ? Math.abs(elbowAngle(f, 'L') - elbowAngle(f, 'R')) : 0);
+  // heel lift (side view): how far the heel rises above the toe, in foot lengths (image)
+  function heelUp(f) {
+    if (f.view === 'front') return 0;
+    const s = f.side, h = f.i[s === 'L' ? P.lHeel : P.rHeel], t = f.i[s === 'L' ? P.lToe : P.rToe];
+    if (vis(h) < .5 || vis(t) < .5) return 0;
+    const foot = Math.hypot((h.x - t.x) * f.aspect, h.y - t.y) || .01;
+    return (t.y - h.y) / foot;
+  }
   // knees caving in (front view): knee spread / ankle spread in the image
   function kneeSpread(f) {
     const k = Math.abs(f.i[P.lKn].x - f.i[P.rKn].x), a = Math.abs(f.i[P.lAn].x - f.i[P.rAn].x);
@@ -95,18 +105,21 @@
   // judge(rep) -> faults [{id, text, pts}] in priority order; praise is added when there are none.
   const EX = {
     squat: {
+      ecc: 'in',
       name: 'Squat', anims: ['bandSquat', 'squat', 'gentleSquat'],
       ideal: [172, 85], // [start, end] of a good rep in this scale; calibration maps your range onto it
       setup: 'Stand side-on to the camera, about 2–3 metres away, with your whole body in view.',
       need: ['hip', 'kn', 'an'], dir: 'lower', rest: 160, peak: 125, partial: 148,
       signal: f => bothSides(f, kneeAngle, ['hip', 'kn', 'an']),
-      track: f => ({ lean: torsoLean(f), spread: f.view === 'front' ? kneeSpread(f) : 1 }),
+      track: f => ({ lean: torsoLean(f), spread: f.view === 'front' ? kneeSpread(f) : 1, heel: heelUp(f) }),
       // target: thighs about parallel, roughly a 60-90 degree knee angle depending on the definition
       // (Straub & Powers, Int J Sports Phys Ther 2024; Schoenfeld 2010). Deeper is fine for healthy knees.
       judge: r => [
         r.extreme > 105 && { id: 'squat.deeper', text: 'Sit a little deeper', pts: 20 },
         r.max.lean > 48 && { id: 'squat.chest_up', text: 'Keep your chest up', pts: 20 },
-        r.min.spread < .8 && { id: 'squat.knees_out', text: 'Push your knees out', pts: 25 }
+        r.min.spread < .8 && { id: 'squat.knees_out', text: 'Push your knees out', pts: 25 },
+        // heels rising shifts the load onto the toes and knees (side view, compared within the rep)
+        r.max.heel - r.min.heel > .35 && { id: 'squat.heels', text: 'Keep your heels down', pts: 15 }
       ],
       peakCue: { id: 'cue.drive_up', text: 'Drive up' },
       praise: [{ id: 'squat.good_depth', text: 'Great depth' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
@@ -133,7 +146,7 @@
       setup: 'Face the camera or stand side-on, with your arms and hips in view.',
       need: ['sh', 'el', 'wr'], dir: 'lower', rest: 140, peak: 88, partial: 115,
       signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
-      track: f => ({ drift: bothSides(f, armDrift, ['sh', 'el', 'hip']), lean: torsoLean(f) }),
+      track: f => ({ drift: bothSides(f, armDrift, ['sh', 'el', 'hip']), lean: torsoLean(f), lag: armLag(f) }),
       // Elbows: a strict curl still lets the elbow come ~15-25 degrees forward at the top, and the camera's
       // elbow depth is noisy, so this flags only a big swing forward compared with the start of the rep.
       // Top: band curls run out of range as the band tightens; with elbows pinned ~50-60 degrees is a full
@@ -144,12 +157,14 @@
         r.max.drift > 50 && r.max.drift - r.min.drift > 30 && { id: 'curl.elbows_in', text: 'Keep your elbows by your sides', pts: 25 },
         r.max.lean - r.min.lean > 12 && { id: 'curl.no_swing', text: 'No swinging, stay tall', pts: 20 },
         r.extreme > 80 && { id: 'curl.full_up', text: 'Curl all the way up', pts: 15 },
-        r.restExtreme < 150 && { id: 'curl.full_down', text: 'Straighten your arms at the bottom', pts: 10 }
+        r.restExtreme < 150 && { id: 'curl.full_down', text: 'Straighten your arms at the bottom', pts: 10 },
+        r.max.lag > 40 && { id: 'curl.even', text: 'Curl both arms together', pts: 10 }
       ],
       peakCue: { id: 'cue.lower_slowly', text: 'Lower slowly' },
       praise: [{ id: 'curl.strong', text: 'Strong curl' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
     },
     reverseLunge: {
+      ecc: 'in',
       name: 'Reverse lunge', anims: ['reverseLunge'],
       ideal: [172, 95], // [start, end] of a good rep in this scale; calibration maps your range onto it
       setup: 'Stand side-on to the camera with room to step back.',
@@ -192,18 +207,20 @@
       setup: 'Face the camera or stand side-on, with your arms and hips in view.',
       need: ['sh', 'el', 'wr'], dir: 'higher', rest: 115, peak: 150, partial: 132,
       signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
-      track: f => ({ lean: torsoLean(f) }),
+      track: f => ({ lean: torsoLean(f), lag: armLag(f) }),
       // most common error: leaning back / arching the lower back, often making up for tight shoulders
       // (Human Kinetics; CrossFit). Brace abs and glutes, press until the arms are straight by the ears.
       judge: r => [
         r.extreme < 160 && { id: 'press.lock_out', text: 'Press all the way up', pts: 15 },
         r.max.lean - r.min.lean > 10 && { id: 'press.no_arch', text: 'Ribs down, don\'t arch your back', pts: 20 },
+        r.max.lag > 35 && { id: 'press.even', text: 'Press both arms up evenly', pts: 10 },
         r.restExtreme > 105 && { id: 'press.full_down', text: 'Bring it back down to your shoulders', pts: 10 }
       ],
       peakCue: { id: 'cue.control_down', text: 'Control it down' },
       praise: [{ id: 'press.strong', text: 'Strong press' }, { id: 'praise.good_rep', text: 'Good rep' }, { id: 'praise.nice', text: 'Nice' }]
     },
     wallPushup: {
+      ecc: 'in',
       name: 'Wall push-up', anims: ['wallPushup'],
       ideal: [172, 95], // [start, end] of a good rep in this scale; calibration maps your range onto it
       setup: 'Stand side-on to the camera with the wall beside you, your whole body in view.',
@@ -223,6 +240,7 @@
 
     // ---- Strength B
     bandDeadlift: {
+      ecc: 'in',
       name: 'Deadlift', anims: ['bandDeadlift'],
       ideal: [172, 100],
       setup: 'Stand side-on to the camera, with your whole body in view.',
@@ -348,6 +366,16 @@
   // which tracker handles an app animation id
   const forAnim = a => Object.keys(EX).find(k => EX[k].anims.includes(a)) || null;
 
+  // ---------------------------------------------------------------- tempo and set-level lines
+  const TEMPO = {
+    down: { id: 'tempo.down', text: 'Control the way down', pts: 10 },
+    back: { id: 'tempo.back', text: 'Return slowly, with control', pts: 10 }
+  };
+  const SET_LINES = {
+    shallower: { id: 'set.shallower', text: 'Your last few reps got shallower. Keep the full range.' },
+    faster: { id: 'set.faster', text: "You're speeding up. Keep it controlled." }
+  };
+
   // ---------------------------------------------------------------- tracker
   // Smooths the signal, runs a rest -> peak -> rest state machine and emits events:
   //   {type:'rep', count, score, faults, say:{id,text}}   {type:'partial', say}   {type:'status', say}
@@ -361,7 +389,13 @@
     const before = (v, th) => (lower ? v > th : v < th);  // back toward rest past th
     let sm = null, state = 'rest', count = 0, rep = null, lastRepT = 0, restExt = null, lostSince = null, praiseI = 0, lastPartialT = -1e9;
     const alpha = opts.alpha || .45;
-    const newRep = t => ({ t0: t, extreme: lower ? 1e9 : -1e9, max: {}, min: {}, deepest: lower ? 1e9 : -1e9 });
+    const newRep = t => ({ t0: t, extreme: lower ? 1e9 : -1e9, max: {}, min: {}, deepest: lower ? 1e9 : -1e9, moveT: 0, deepT: 0 });
+    // strictness: relaxed = only bigger faults (pts >= 20) and only once they show up two reps running;
+    // normal = every form and tempo call; strict = the same calls, plus set-level checks that trip sooner
+    const level = opts.level || 'normal';
+    let prevIds = new Set();
+    // which half of the rep is the lowering (eccentric) part: 'in' = moving into the rep (squat down)
+    const eccIn = ex.ecc === 'in';
 
     function visible(f) {
       const s = f.side;
@@ -405,17 +439,41 @@
           rep.max[k] = Math.max(rep.max[k] === undefined ? -1e9 : rep.max[k], m[k]);
           rep.min[k] = Math.min(rep.min[k] === undefined ? 1e9 : rep.min[k], m[k]);
         }
-        rep.deepest = lower ? Math.min(rep.deepest, v) : Math.max(rep.deepest, v);
+        if (!rep.deepT || past(v, rep.deepest)) { rep.deepest = v; rep.deepT = t; }
+        (rep.hist = rep.hist || []).push(t, v);
       }
       if (state === 'rest' && past(v, ex.peak)) { state = 'peak'; out.push({ type: 'peak', say: ex.peakCue }); }
       else if (state === 'peak' && before(v, ex.rest)) {
         state = 'rest'; count++;
         rep.extreme = rep.deepest; rep.restExtreme = restExt === null ? v : restExt; rep.dur = t - rep.t0;
-        const faults = ex.judge(rep).filter(Boolean);
+        let faults = ex.judge(rep).filter(Boolean);
+        // tempo: the two halves of the rep, measured from the mid-range (ms)
+        // in = mid-range to 80% of the way to the deepest point; out = leaving that zone back to mid-range
+        // (so a pause at the top or bottom doesn't count toward either half)
+        let inT = 0, outT = 0;
+        if (rep.hist && rep.hist.length > 8) {
+          const h = rep.hist, mid = (ex.rest + ex.peak) / 2, near = mid + .8 * (rep.deepest - mid);
+          let tMid = h[0], tIn = 0, tLeave = 0, tBack = 0;
+          for (let k = 0; k < h.length; k += 2) {
+            const tt = h[k], vv = h[k + 1];
+            if (!tIn && past(vv, near) || vv === near) tIn = tt;
+            if (tIn && (past(vv, near) || vv === near)) tLeave = tt;
+            if (tLeave && !tBack && tt > tLeave && before(vv, mid)) tBack = tt;
+          }
+          if (tIn) inT = tIn - tMid;
+          if (tLeave) outT = (tBack || t) - tLeave;
+        }
+        const eccT = eccIn ? inT : outT, conT = eccIn ? outT : inT;
         if (rep.dur < 800 && count > 1) faults.push({ id: 'tempo.slow_down', text: 'Slow down and control it', pts: 10 });
+        else if (eccT && eccT < 450 && eccT < conT * .75) faults.push(eccIn ? TEMPO.down : TEMPO.back);
+        if (level === 'relaxed') {
+          const ids = new Set(faults.map(x => x.id));
+          faults = faults.filter(x => x.pts >= 20 && prevIds.has(x.id));
+          prevIds = ids;
+        }
         const score = Math.max(0, 100 - faults.reduce((a, x) => a + x.pts, 0));
         const say = faults[0] || ex.praise[praiseI++ % ex.praise.length];
-        out.push({ type: 'rep', count, score, faults, say: { id: say.id, text: say.text }, dur: rep.dur, extreme: rep.extreme, range: Math.abs(rep.extreme - rep.restExtreme) });
+        out.push({ type: 'rep', count, score, faults, say: { id: say.id, text: say.text }, dur: rep.dur, extreme: rep.extreme, range: Math.abs(rep.extreme - rep.restExtreme), eccT, conT, level });
         lastRepT = t; restExt = v; rep = newRep(t);
       }
       out.forEach(e => { e.signal = v; });
@@ -738,7 +796,7 @@
   // lines spoken outside the per-exercise rules (status, partial reps, tempo, set summary)
   const FIXED_LINES = ["I can't see you. Step into the frame.", 'Step back so I can see your whole body.',
     "That one didn't count. Use the full range.", "That one didn't count. Go a little deeper.", 'Slow down and control it',
-    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text), Object.values(CAL).map(f => f.text), Object.values(ACT).map(f => f.text), Object.values(TALLY), Object.values(HOLD_LINES).map(f => f.text), BAL_LINES, [].concat(...Object.values(HOLD).map(h => h.faults.map(f => f.text))));
+    'Set complete.', 'Excellent form!', 'Solid work!', "Let's clean up that form next set."].concat(Object.values(FRAME).map(f => f.text), Object.values(CAL).map(f => f.text), Object.values(ACT).map(f => f.text), Object.values(TALLY), Object.values(HOLD_LINES).map(f => f.text), BAL_LINES, Object.values(TEMPO).map(f => f.text), Object.values(SET_LINES).map(f => f.text), ['Slow down and control it'], [].concat(...Object.values(HOLD).map(h => h.faults.map(f => f.text))));
 
-  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, Calibrator, Activity, ACT, RoughCounter, COUNT, TALLY, HoldCheck, HOLD, holdMetrics, balance, calMap, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
+  global.PulseMotion = { FIXED_LINES, EX, P, CONNECTIONS, Tracker, Calibrator, Activity, ACT, RoughCounter, COUNT, TALLY, HoldCheck, HOLD, holdMetrics, balance, SET_LINES, calMap, framing, forAnim, angle, frameInfo, kneeAngle, hipAngle, elbowAngle, torsoLean };
 })(typeof window !== 'undefined' ? window : globalThis);
