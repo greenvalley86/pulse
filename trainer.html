@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PULSE Trainer</title>
+  <meta name="description" content="Supervised Trainer: your laptop camera counts reps and checks your form.">
+  <meta name="theme-color" content="#F5ECF0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#140A10" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="icons/favicon.png">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/trainer.css">
+</head>
+<body class="trainer">
+  <div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+  <main class="t-wrap">
+    <section class="t-stage glass" id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="t-empty" id="empty">
+        <img src="icons/icon-192.png" alt="" width="72" height="72">
+        <h2>Supervised Trainer</h2>
+        <p>Your camera watches your form and counts your reps. The video stays on this computer. Nothing is recorded or uploaded.</p>
+        <button class="btn-primary" id="startCam">Start camera</button>
+        <p class="t-small" id="loadNote"></p>
+      </div>
+      <div class="t-status chip" id="status">Ready</div>
+      <div class="t-flash" id="flash"></div>
+    </section>
+
+    <aside class="t-panel">
+      <div class="eyebrow">PULSE</div>
+      <h1 class="large-title">Trainer</h1>
+
+      <div class="group-h">Exercise</div>
+      <div class="t-ex" id="exPick"></div>
+      <p class="t-setup" id="setup"></p>
+
+      <div class="t-count glass">
+        <div><b id="count">0</b><span id="target">/ 12</span></div>
+        <div class="t-score"><span>Last rep</span><b id="score">—</b></div>
+      </div>
+      <div class="t-feedback glass" id="feedback"><span class="t-small">Feedback appears here as you move.</span></div>
+      <div class="t-reps" id="repLog"></div>
+
+      <div class="group glass t-controls">
+        <div class="cell"><div class="lbl">Reps per set</div><div class="seg" id="targetSeg"></div></div>
+        <div class="cell"><div class="lbl">Voice feedback</div><button class="switch on" id="voiceSw" role="switch" aria-checked="true"></button></div>
+        <div class="cell"><div class="lbl">Show skeleton</div><button class="switch on" id="skelSw" role="switch" aria-checked="true"></button></div>
+      </div>
+      <button class="btn-glass glass press" id="resetBtn" style="width:100%">Reset set</button>
+      <p class="group-foot" style="margin:14px 4px 0">Phase 1 preview: squats, glute bridges, biceps curls and reverse lunges. Pairing with your phone comes next.</p>
+    </aside>
+  </main>
+  <script src="js/motion.js"></script>
+  <script type="module" src="js/trainer.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+<!-- Dev page: feeds the animated figures into js/motion.js as fake camera landmarks and prints reps and feedback. -->
+<pre id=o></pre>
+<script src="js/figure.js"></script><script src="js/poses.js"></script><script src="js/motion.js"></script>
+<script>
+// Turn the figure rig's skeleton into MediaPipe-style landmarks and run the tracker on it
+const {compile, evaluate} = PulseFigure, M = PulseMotion;
+function lm(S, side, noise, rnd){
+  const w = Array.from({length:33},()=>({x:0,y:0,z:0,visibility:.95})), i = w.map(p=>({...p}));
+  const put=(idx,p,z)=>{ const n=()=>noise?(rnd()-.5)*noise:0; w[idx]={x:p[0]/100+n(),y:p[1]/100+n(),z:z+n(),visibility:.95}; i[idx]={x:.5+p[0]/(400*16/9),y:.9+p[1]/400,z:0,visibility:.95}; };
+  // side view: near limbs (N) are closer to the camera
+  const zN = side ? -.12 : 0, zF = side ? .12 : 0;
+  const dx = side ? 0 : 0.18; // front view: spread left/right
+  const map = (s, L, z, off) => { const o = p => [p[0]+off*100, p[1]];
+    put(L?11:12,o(S['sh'+s]),z); put(L?13:14,o(S['e'+s]),z); put(L?15:16,o(S['w'+s]),z);
+    put(L?23:24,o(S['hip'+s]),z); put(L?25:26,o(S['k'+s]),z); put(L?27:28,o(S['a'+s]),z);
+    put(L?29:30,o(S['heel'+s]),z); put(L?31:32,o(S['toe'+s]),z); };
+  map('N', true, zN, side?0:-dx/2); map('F', false, zF, side?0:dx/2);
+  put(0, S.C, 0);
+  return {w, i};
+}
+const tests = [['squat','bandSquat',true],['squat','gentleSquat',true],['gluteBridge','gluteBridge',true],['bicepCurl','bicepCurl',true],['bicepCurl','bicepCurl',false],['reverseLunge','reverseLunge',true],['squat','hipHinge',true],['squat','bentOverRow',true]];
+let out='';
+for (const [key, anim, side] of tests) {
+  const A = PulseAnims[anim]; const C = compile(A,'female');
+  const cycles = 6, fps = 30, dur = (A.dur||3)*cycles, T = new M.Tracker(key);
+  let seed=1; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  const ev=[]; let minS=1e9,maxS=-1e9;
+  for (let k=0;k<dur*fps;k++){ const t=k*1000/fps, ph=(t/1000)/(A.dur||3);
+    const fr = evaluate(C, ph); const {w,i}=lm(fr.S, side, .006, rnd);
+    for (const e of T.push(t,w,i,16/9)) ev.push(e.type==='rep'?`rep${e.count}:${e.score}:${e.say.id}`:e.type==='partial'?'PARTIAL':e.type==='status'?'STATUS:'+e.say.id:'');
+    if(T.signal!==null){minS=Math.min(minS,T.signal);maxS=Math.max(maxS,T.signal);} }
+  // animations may contain 1 or 2 reps per cycle (alternating sides)
+  out += `${anim} -> ${key}: count ${T.count} in ${cycles} cycles | signal ${minS.toFixed(0)}..${maxS.toFixed(0)}\n   ${ev.filter(Boolean).slice(0,8).join('  ')}\n`;
+}
+document.getElementById('o').textContent=out;
+</script>

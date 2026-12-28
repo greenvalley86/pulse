@@ -27,6 +27,10 @@ js/app.js             screens, timer, sounds, voice cues
 sw.js                 offline cache (bump VERSION after every change)
 manifest.webmanifest  PWA install info
 gallery.html          dev page: review every figure animation and keyframe
+trainer.html          Supervised Trainer (laptop): camera form checks and rep counting
+js/motion.js          rep counting and form rules from body landmarks (no camera code)
+js/trainer.js         trainer page: camera, MediaPipe Pose, skeleton overlay, voice feedback
+motion-test.html      dev page: runs motion.js on the animated figures to check counting
 icons/                app icons generated from Art Assets/
 ```
 
@@ -54,6 +58,8 @@ Angles interpolate linearly, so write equivalent angles (e.g. 202 instead of -15
 To tweak a movement, open `gallery.html`, find the exercise, adjust its angles in `poses.js`, and refresh. `gallery.html?frames=1&samples=8&only=deadBug,squat&body=male` shows 8 evenly spaced moments of each listed move, which catches problems between keyframes.
 
 ## Features and where they live
+
+- **Supervised Trainer** (`trainer.html`, phase 1): open it on a laptop, allow the camera, pick an exercise. MediaPipe Pose (loaded from jsDelivr, model from Google) finds 33 body points; `motion.js` counts reps with a rest → peak → rest state machine on one joint angle and checks form per rep. Every spoken line has an id (e.g. `squat.knees_out`) so recorded voice clips can replace text-to-speech. Video never leaves the laptop. `trainer.html?sim=squat` runs it on the animated figure instead of a camera; add a new exercise by adding an entry to `EX` in `motion.js`.
 
 - **Progress tab** (`viewProgress` in `app.js`): year heatmap, workouts, time, calories, streaks (rest days don't break them), workout mix.
 - **Backup** (Settings): exports a JSON file through the iOS share sheet; import merges without double-counting. Storage key `pulse.v1` holds `settings`, `history` (date → workout ids), `mins`, `kcal`, `lastBackup`.
