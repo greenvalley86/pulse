@@ -338,6 +338,7 @@ svg { display: block; }
 .breath-pill { position: absolute; left: 50%; bottom: 14px; z-index: 2; display: none; align-items: baseline; gap: 8px; padding: 10px 18px; border-radius: 22px; transform: translateX(-50%); white-space: nowrap;
   color: #fff; background: linear-gradient(135deg, #5B8DEF, #8A6FE8); box-shadow: 0 8px 22px rgba(91, 141, 239, .35), inset 0 1px 0 rgba(255, 255, 255, .4); transition: background .4s, box-shadow .4s; }
 .breath-pill.on { display: inline-flex; }
+.breath-pill { max-width: 94%; }
 .breath-pill b { font: 800 15px var(--font-round); letter-spacing: .08em; text-transform: uppercase; }
 .breath-pill span { font-size: 15px; font-weight: 600; opacity: .92; }
 .breath-pill.exhale { background: var(--grad); box-shadow: 0 8px 22px rgba(236, 56, 152, .35), inset 0 1px 0 rgba(255, 255, 255, .4); }

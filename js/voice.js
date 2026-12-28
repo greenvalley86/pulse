@@ -27,6 +27,11 @@
       if (sideOk(s.sideLabel)) p.push(dot(s.sideLabel));
       if (s.kind === 'work' && s.repsText && w.type !== 'hiit') p.push(dot(s.repsText));
       if (s.isReps && s.breath && !s.mirror) p.push(L.breath(s.breath));
+      // timed moves: say the breathing once (not on every 20-second HIIT interval, the screen shows it)
+      const g = s.breathGuide;
+      if (g && !s.mirror && !(s.kind === 'work' && w.type === 'hiit') && !(s.tips || []).some(t => /inhale|exhale|breath/i.test(t))) {
+        p.push(g.paced ? 'Breathe in for 4, out for 6.' : g.pairs ? L.breath(g.pairs) : dot('Breathe ' + g.rhythm));
+      }
       return p;
     },
     tip: t => [t],

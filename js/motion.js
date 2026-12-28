@@ -131,15 +131,19 @@
       name: 'Biceps curl', anims: ['bicepCurl'],
       ideal: [165, 45], // [start, end] of a good rep in this scale; calibration maps your range onto it
       setup: 'Face the camera or stand side-on, with your arms and hips in view.',
-      need: ['sh', 'el', 'wr'], dir: 'lower', rest: 140, peak: 75, partial: 110,
+      need: ['sh', 'el', 'wr'], dir: 'lower', rest: 140, peak: 88, partial: 115,
       signal: f => bothSides(f, elbowAngle, ['sh', 'el', 'wr']),
       track: f => ({ drift: bothSides(f, armDrift, ['sh', 'el', 'hip']), lean: torsoLean(f) }),
+      // Elbows: a strict curl still lets the elbow come ~15-25 degrees forward at the top, and the camera's
+      // elbow depth is noisy, so this flags only a big swing forward compared with the start of the rep.
+      // Top: band curls run out of range as the band tightens; with elbows pinned ~50-60 degrees is a full
+      // curl, and the camera reads deep bends 10-15 degrees shallow, so 'higher' starts past 80.
       // standard coaching cues (elbows pinned, no swing, full range); no study tests swinging directly,
       // so these follow common practice and are kept loose.
       judge: r => [
-        r.max.drift > 35 && { id: 'curl.elbows_in', text: 'Keep your elbows by your sides', pts: 25 },
+        r.max.drift > 50 && r.max.drift - r.min.drift > 30 && { id: 'curl.elbows_in', text: 'Keep your elbows by your sides', pts: 25 },
         r.max.lean - r.min.lean > 12 && { id: 'curl.no_swing', text: 'No swinging, stay tall', pts: 20 },
-        r.extreme > 60 && { id: 'curl.full_up', text: 'Curl all the way up', pts: 15 },
+        r.extreme > 80 && { id: 'curl.full_up', text: 'Curl all the way up', pts: 15 },
         r.restExtreme < 150 && { id: 'curl.full_down', text: 'Straighten your arms at the bottom', pts: 10 }
       ],
       peakCue: { id: 'cue.lower_slowly', text: 'Lower slowly' },

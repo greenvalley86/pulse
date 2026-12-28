@@ -266,7 +266,8 @@ let stream = null, mirror = true, wakeLock = null;
 const isBack = (track, label) => (track && track.getSettings && track.getSettings().facingMode === 'environment') || /back|rear|environment/i.test(label || '');
 async function openCamera(id) {
   if (stream) stream.getTracks().forEach(t => t.stop());
-  const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+  // the pose model looks at a 256-px picture anyway; a smaller camera feed saves an older phone a lot of work
+  const size = MOBILE ? { width: { ideal: 960 }, height: { ideal: 540 } } : { width: { ideal: 1280 }, height: { ideal: 720 } };
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: Object.assign(id ? { deviceId: { exact: id } } : { facingMode: MOBILE ? 'environment' : 'user' }, size), audio: false });
   } catch (e) {

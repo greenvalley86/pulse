@@ -826,7 +826,7 @@
     player.waitPos = needsWait(s) ? Date.now() : 0;
     if (player.tracked) player.events = [];
     sendStep(); sendVideoWish(); trainerChip();
-    r.breath.classList.toggle('on', !!(s.isReps && s.breath)); r.breath.dataset.h = '';
+    r.breath.classList.toggle('on', !!((s.isReps && s.breath) || s.breathGuide)); r.breath.dataset.h = '';
     if (announce) {
       audio.chime(!isRest);
       const VL = PulseVoice.L;
@@ -861,6 +861,24 @@
     return ev.filter(e => e.at < D_ms).sort((a, b) => a.at - b.at);
   }
 
+  // Breathing pill on timed moves: paced (in 4, out 6) for holds, in step with the animation for slow
+  // moves, or one steady instruction for fast ones
+  function breathGuideUI(s, el) {
+    const g = s.breathGuide, r = player.r;
+    let key, word, act;
+    if (player.waitPos) { key = 'w'; word = 'Breathe'; act = 'get into position'; }
+    else if (g.paced) {
+      const cyc = (g.paced[0] + g.paced[1]) * 1000, t = el % cyc, inh = t < g.paced[0] * 1000;
+      const left = Math.ceil(((inh ? g.paced[0] * 1000 : cyc) - t) / 1000);
+      key = 'p' + inh + left; word = inh ? 'Inhale' : 'Exhale'; act = String(left);
+    } else if (g.pairs) {
+      const a = window.PulseAnims && PulseAnims[s.a], cyc = ((a && a.dur) || 3) * 1000 / (g.per || 1), half = (el % cyc) / cyc < .5 ? 0 : 1;
+      key = 'c' + half; word = g.pairs[half][0]; act = g.pairs[half][1];
+    } else { key = 'r'; word = 'Breathe'; act = g.rhythm; }
+    if (r.breath.dataset.h === key) return;
+    r.breath.dataset.h = key; r.breathword.textContent = word; r.breathact.textContent = act;
+    r.breath.classList.toggle('exhale', word === 'Exhale');
+  }
   function updateTimerUI() {
     const s = player.steps[player.i], rem = currentRemaining(), r = player.r;
     let frac = Math.min(1, Math.max(0, 1 - rem / (s.dur * 1000)));
@@ -895,6 +913,7 @@
         }
       }
     } else {
+      if (s.breathGuide) breathGuideUI(s, s.dur * 1000 - rem);
       r.num.textContent = mmss(rem / 1000);
       r.num.classList.toggle('sm', rem >= 60000); r.num.classList.toggle('withunit', !!player.waitPos);
       r.unit.textContent = player.waitPos ? 'get in position' : '';

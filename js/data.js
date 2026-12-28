@@ -232,7 +232,9 @@
   function buildSteps(w, opts) {
     opts = opts || {};
     const steps = [];
-    const push = st => { const c = coachFor(st.n); steps.push(Object.assign({}, st, { tips: c.tips || [], breath: c.breath || null })); };
+    // breathGuide on timed moves: {pairs, per} in time with the animation, {rhythm} text, or {paced: [4, 6]} for holds
+    const guide = (st, c) => st.isReps ? null : c.timedBreath || (st.a ? { paced: [4, 6] } : null);
+    const push = st => { const c = coachFor(st.n); steps.push(Object.assign({}, st, { tips: c.tips || [], breath: c.breath || null, breathGuide: guide(st, c) })); };
     const pushTimed = (item, kind, section) => {
       if (item.side === 'split') {
         const labels = item.sideLabels || ['Left side', 'Right side'];

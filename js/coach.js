@@ -151,5 +151,50 @@
     'Calf stretch': { tips: ['Press your back heel down and breathe slowly.'] }
   };
 
+  // Breathing guide for timed moves (rep moves use breath above).
+  //   pairs + per: an inhale/exhale pair shown in time with the animation; per = reps in one animation loop
+  //   rhythm: one steady instruction for fast moves (too quick to cue each breath)
+  // Holds, stretches and breathing moves without an entry get paced breathing: in for 4, out for 6.
+  // rhythm phrases read after "Breathe": short enough for the pill on the exercise picture
+  const R = { jump: 'out as you jump', fast: 'quick and steady', effort: 'out on the effort', plank: 'steady, core braced', easy: 'easy and steady' };
+  const TIMED = {
+    // warm-ups
+    'Jog in place': { rhythm: 'in nose, out mouth' }, 'High-knee march': { rhythm: R.easy },
+    'Butt-kicker rows': { rhythm: 'out on each pull' }, 'Front kicks': { rhythm: 'out on each kick' },
+    'Overhead reach + toe touch': { pairs: [['Inhale', 'reach up'], ['Exhale', 'fold down']], per: 1 },
+    'Walk-downs': { rhythm: 'out as you walk out' },
+    'Reverse lunges': { pairs: [['Inhale', 'step back'], ['Exhale', 'drive up']], per: 2 },
+    'Side lunges': { pairs: [['Inhale', 'lunge'], ['Exhale', 'push back']], per: 2 },
+    'Fast butt kickers': { rhythm: R.fast }, 'Jumping jacks': { rhythm: 'find a steady rhythm' },
+    'Squats': { pairs: [['Inhale', 'sit back'], ['Exhale', 'stand up']], per: 1 },
+    'Curtsy lunges': { pairs: [['Inhale', 'lower'], ['Exhale', 'stand']], per: 2 },
+    'Marching in place': { rhythm: 'deep and relaxed' }, 'Arm circles': { rhythm: R.easy },
+    'Hip circles': { rhythm: 'slow and easy' }, 'Side steps': { rhythm: R.easy },
+    'Gentle squats': { pairs: [['Inhale', 'sit back'], ['Exhale', 'stand up']], per: 1 },
+    'Hip hinges': { pairs: [['Inhale', 'hips back'], ['Exhale', 'stand tall']], per: 1 },
+    'Shoulder rolls': { pairs: [['Inhale', 'shoulders up'], ['Exhale', 'roll back and down']], per: 1 },
+    'Reach & roll down': { pairs: [['Inhale', 'reach tall'], ['Exhale', 'roll down']], per: 1 },
+    'Standing side bends': { pairs: [['Inhale', 'lengthen up'], ['Exhale', 'reach over']], per: 2 },
+    // HIIT work
+    'High knees': { rhythm: R.fast }, 'Mountain climbers': { rhythm: R.fast }, 'Fast feet': { rhythm: R.fast },
+    'Ski squat to sumo squat': { rhythm: R.jump }, 'Lateral jumps': { rhythm: R.jump }, 'Side-step jumps': { rhythm: R.jump },
+    'Burpees': { rhythm: 'out as you jump up' }, 'Squat-hold burpees': { rhythm: 'out as you jump up' },
+    'Split jumps': { rhythm: R.jump }, 'Jumping lunges': { rhythm: R.jump }, 'Split jump squats': { rhythm: R.jump },
+    'Broad jumps': { rhythm: 'out as you jump' }, 'Star jumps': { rhythm: 'out as you explode up' },
+    'Squat jumps': { rhythm: 'in down, out up' }, 'Rocket squats': { rhythm: 'out as you jump' },
+    'Power skips': { rhythm: R.jump }, 'Plyo side lunges': { rhythm: R.jump }, 'Side lunge + centre jump': { rhythm: R.jump },
+    'Up & out jacks': { rhythm: R.fast }, 'Fly jacks': { rhythm: R.fast }, 'Stutter jacks': { rhythm: R.fast }, 'Plank jacks': { rhythm: R.plank },
+    'Spider-Man push-ups': { rhythm: 'in down, out up' }, 'Push-ups': { pairs: [['Inhale', 'lower'], ['Exhale', 'push up']], per: 1 },
+    'Single-leg jackknives': { rhythm: 'out as you crunch' }, 'Russian twists': { rhythm: 'out on each twist' },
+    'Plank pike + knee tuck': { rhythm: R.plank }, 'Up-down plank': { rhythm: R.plank },
+    'Round of applause': { rhythm: R.effort }, 'Two knees + switch': { rhythm: R.effort }, 'Get-ups': { rhythm: R.effort },
+    'Oz squats': { rhythm: R.effort }, 'Power curtsies': { rhythm: R.jump }, 'Two high kicks + jump': { rhythm: R.effort },
+    'Butt-kicker drops': { rhythm: R.effort }, 'Pulse lunges': { rhythm: 'short and steady' },
+    'Tricep dip kicks': { rhythm: 'in down, out up' }, 'Front kick + squat': { rhythm: R.effort },
+    // cool-down walk
+    'Walk it out': { rhythm: 'slow it down' }
+  };
+  Object.entries(TIMED).forEach(([n, b]) => { COACH[n] = Object.assign({}, COACH[n] || {}, { timedBreath: b }); });
+
   global.PulseCoach = COACH;
 })(window);
