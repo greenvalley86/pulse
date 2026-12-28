@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="228" height="52" viewBox="0 0 228 52" role="img" aria-label="Open the Trainer">
+  <rect x="1" y="1" width="226" height="50" rx="25" fill="#fff" stroke="#F0409C" stroke-width="2"/>
+  <path d="M27 21.5a2 2 0 0 1 2-2h2l1.6-2h6.8l1.6 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H29a2 2 0 0 1-2-2z" fill="none" stroke="#E33D8F" stroke-width="2.2" stroke-linejoin="round"/>
+  <circle cx="36" cy="26" r="3.6" fill="none" stroke="#E33D8F" stroke-width="2.2"/>
+  <text x="130" y="33" text-anchor="middle" fill="#C8347B" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Open the Trainer</text>
+</svg>

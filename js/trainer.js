@@ -156,6 +156,16 @@ function handle(events) {
 
 // ---------------------------------------------------------------- drawing
 function draw(lm) { drawOn(ctx, canvas.width, canvas.height, mirror, lm, true); }
+function drawMannequin(c, lm, X, Y, W) {
+  const L = (a, b, w) => { c.beginPath(); c.moveTo(X(lm[a]), Y(lm[a])); c.lineTo(X(lm[b]), Y(lm[b])); c.lineWidth = w; c.stroke(); };
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = 'rgba(214,150,186,.55)'; c.fillStyle = 'rgba(214,150,186,.55)';
+  const u = Math.hypot(X(lm[11]) - X(lm[23]), Y(lm[11]) - Y(lm[23])) || W / 10; // torso length on screen
+  c.beginPath(); [11, 12, 24, 23].forEach((k, n) => (n ? c.lineTo : c.moveTo).call(c, X(lm[k]), Y(lm[k]))); c.closePath(); c.lineWidth = u * .32; c.stroke(); c.fill();
+  [[23, 25, .3], [25, 27, .24], [24, 26, .3], [26, 28, .24], [11, 13, .2], [13, 15, .17], [12, 14, .2], [14, 16, .17], [27, 31, .14], [28, 32, .14]].forEach(([a, b, w]) => L(a, b, u * w));
+  const sh = { x: (lm[11].x + lm[12].x) / 2, y: (lm[11].y + lm[12].y) / 2 };
+  c.beginPath(); c.arc(X(sh), Y(sh) - u * .42, u * .2, 0, 7); c.fill();
+  c.restore();
+}
 function drawOn(ctx, W, H, mirror, lm, clear) {
   if (clear) ctx.clearRect(0, 0, W, H);
   if (frame.on && frame.res && frame.res.box) {
@@ -168,6 +178,7 @@ function drawOn(ctx, W, H, mirror, lm, clear) {
   }
   if (!lm || !st.skel) return;
   const X = p => (mirror ? 1 - p.x : p.x) * W, Y = p => p.y * H; // selfie cameras are shown mirrored
+  if (SIM) drawMannequin(ctx, lm, X, Y, W); // simulation: a soft body shape stands in for the camera picture
   const ok = p => p && (p.visibility === undefined || p.visibility > .45);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.lineWidth = Math.max(3, W / 260);
@@ -384,7 +395,7 @@ function loop() {
   draw(lm); paintVideo(lm);
   fpsN++; if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; checkSpeed(now);
     const info = SIM ? '' : ` · ${model.delegate}${model.kind === 'lite' ? ' lite' : ''}`;
-    status(lm ? `Tracking · ${Math.round(fps)} fps${info}` : `Looking for you…${info}`, lm ? 'live' : 'warn'); }
+    status(lm ? (SIM ? 'Tracking' : `Tracking · ${Math.round(fps)} fps${info}`) : `Looking for you…${info}`, lm ? 'live' : 'warn'); }
   raf(loop);
 }
 
@@ -406,7 +417,7 @@ function simFrame(now) {
   const fr = window.PulseFigure.evaluate(sim.C, ((now - sim.t0) / 1000) * (window.__simRate || 1) / sim.dur), S = fr.S;
   const g = p => [p[0] + fr.dx, p[1] + fr.dy]; // rig joints are raw; this puts the figure on the floor
   const w = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: .95 })), i = w.map(p => ({ ...p }));
-  const put = (k, p0, z) => { const p = g(p0); w[k] = { x: p[0] / 100, y: p[1] / 100, z, visibility: .95 }; i[k] = { x: .5 - p[0] / (330 * 16 / 9), y: .92 + p[1] / 330, z: 0, visibility: .95 }; };
+  const put = (k, p0, z) => { const p = g(p0); w[k] = { x: p[0] / 100, y: p[1] / 100, z, visibility: .95 }; i[k] = { x: .5 - p[0] / (250 * 16 / 9), y: .86 + p[1] / 250, z: 0, visibility: .95 }; };
   [['N', true, -.12], ['F', false, .12]].forEach(([s, L, z]) => {
     put(L ? 11 : 12, S['sh' + s], z); put(L ? 13 : 14, S['e' + s], z); put(L ? 15 : 16, S['w' + s], z);
     put(L ? 23 : 24, S['hip' + s], z); put(L ? 25 : 26, S['k' + s], z); put(L ? 27 : 28, S['a' + s], z);

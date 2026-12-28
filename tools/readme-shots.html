@@ -1,0 +1,112 @@
+<!doctype html>
+<!--
+  README images: real app screens in phone/laptop frames, filled with made-up sample data.
+  Open from a local server in a fresh browser profile (it overwrites this origin's PULSE data), e.g.
+    python3 -m http.server 8770   then   tools/readme-shots.html?scene=hero
+  Scenes: hero, trainer, strip. Screenshot at the page size (1600 x 900 / 1600 x 820) with device scale 2.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PULSE README shots</title>
+<style>
+  :root { --ink: #2a1220; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1600px; height: 900px; overflow: hidden; font-family: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif; color: var(--ink); }
+  body { background: radial-gradient(900px 600px at 12% 18%, #ffd9ea 0, transparent 60%), radial-gradient(800px 700px at 88% 92%, #ffe0cf 0, transparent 60%), radial-gradient(700px 600px at 70% 10%, #f6d3ff 0, transparent 60%), #fbf1f5; }
+  body.strip { height: 820px; }
+  .phone { position: absolute; width: 330px; height: 704px; border-radius: 56px; background: #16121a; padding: 11px; box-shadow: 0 40px 80px -20px rgba(90, 20, 60, .45), 0 0 0 2px #3b3040 inset; }
+  .phone .scr { position: relative; width: 308px; height: 682px; border-radius: 46px; overflow: hidden; background: #fbf1f5; }
+  .phone iframe { position: absolute; left: 0; top: 0; width: 390px; height: 864px; border: 0; transform: scale(.7897); transform-origin: 0 0; }
+  .phone .island { position: absolute; z-index: 3; left: 50%; top: 10px; width: 92px; height: 27px; margin-left: -46px; border-radius: 14px; background: #0b0a0c; }
+  .laptop { position: absolute; border-radius: 18px; background: #16121a; padding: 14px 14px 18px; box-shadow: 0 40px 90px -25px rgba(90, 20, 60, .45); }
+  .laptop .scr { position: relative; overflow: hidden; border-radius: 8px; background: #fbf1f5; }
+  .laptop iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; }
+  .laptop .base { position: absolute; left: -60px; right: -60px; bottom: -22px; height: 22px; border-radius: 0 0 22px 22px; background: linear-gradient(#d9cdd5, #b7a9b2); }
+  .copy { position: absolute; left: 96px; top: 210px; width: 560px; }
+  .copy img { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 14px 30px -10px rgba(120, 20, 60, .45); }
+  .copy h1 { margin: 26px 0 8px; font-size: 96px; letter-spacing: -.02em; line-height: .95; background: linear-gradient(120deg, #F0409C, #EE6442); -webkit-background-clip: text; color: transparent; }
+  .copy p { margin: 0; font-size: 30px; line-height: 1.3; font-weight: 600; color: rgba(42, 18, 32, .78); }
+  .copy .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
+  .copy .chips span { padding: 9px 16px; border-radius: 20px; background: rgba(255, 255, 255, .72); font-size: 18px; font-weight: 700; color: rgba(42, 18, 32, .75); box-shadow: 0 4px 14px -6px rgba(120, 20, 60, .25); }
+  .label { position: absolute; font-size: 22px; font-weight: 800; color: rgba(42, 18, 32, .7); text-align: center; width: 330px; }
+</style>
+</head>
+<body>
+<script>
+const q = new URLSearchParams(location.search), scene = q.get('scene') || 'hero';
+const base = location.pathname.replace(/tools\/[^/]*$/, '');
+// ?hold=N (headless screenshots): keep the page loading N more seconds via a local delay server on :8771
+if (q.get('hold')) document.write(`<img src="http://127.0.0.1:8771/?s=${+q.get('hold')}" style="display:none">`);
+
+// ---- made-up sample data: a year of mostly-kept schedule, a few weeks of camera trainer sets
+(function seed() {
+  let r = 11; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  const plan = ['pilatesB', null, 'hiit', 'strengthA', 'pilatesA', 'hiit', 'strengthB']; // Sun..Sat
+  const key = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const history = {}, mins = {}, form = {};
+  const today = new Date(); today.setHours(0, 0, 0, 0); // sample history stops yesterday
+  for (let d = new Date(today.getFullYear(), 0, 5, 12); d < today; d.setDate(d.getDate() + 1)) {
+    const w = plan[d.getDay()]; if (!w || rnd() < .2) continue;
+    const k = key(d); history[k] = [w]; mins[k] = 24 + Math.round(rnd() * 8);
+  }
+  const moves = { strengthA: ['Resistance band squats', 'Bent-over rows', 'Shoulder presses', 'Biceps curls'], strengthB: ['Reverse lunges', 'Resistance band deadlifts', 'Standing calf raises'], pilatesA: ['Clamshells', 'Bird dogs'] };
+  Object.keys(history).filter(k => new Date(k) > new Date(today - 28 * 864e5)).forEach(k => {
+    const list = moves[history[k][0]]; if (!list) return;
+    form[k] = list.map((n, i) => { const total = 12, good = Math.min(12, 8 + Math.round(rnd() * 4) + (new Date(k) > new Date(today - 10 * 864e5) ? 1 : 0)); return { w: history[k][0], ex: '', n, good, total, avg: Math.round(good / total * 100), top: good < 12 ? [['Control the way down', total - good]] : [] }; });
+  });
+  const st = { settings: { body: 'female', weightKg: 64, units: 'imperial' }, history, mins, kcal: {}, form, dev: 'sampledev1' };
+  st.mine = { history, mins, kcal: {}, form, at: 1 }; st.others = {};
+  localStorage.setItem('pulse.v1', JSON.stringify(st));
+  localStorage.removeItem('pulse.trainer');
+})();
+
+function phone(x, y, src, rot, after) {
+  const el = document.createElement('div'); el.className = 'phone';
+  el.style.left = x + 'px'; el.style.top = y + 'px'; if (rot) el.style.transform = `rotate(${rot}deg)`;
+  el.innerHTML = '<div class="scr"><div class="island"></div><iframe></iframe></div>';
+  document.body.appendChild(el);
+  const f = el.querySelector('iframe'); f.src = base + src;
+  if (after) f.addEventListener('load', () => setTimeout(() => after(f.contentWindow, f.contentDocument), 900));
+  return f;
+}
+function laptop(x, y, w, h, scale, src) {
+  const el = document.createElement('div'); el.className = 'laptop';
+  el.style.left = x + 'px'; el.style.top = y + 'px';
+  el.innerHTML = `<div class="scr" style="width:${w * scale}px;height:${h * scale}px"><iframe style="width:${w}px;height:${h}px;transform:scale(${scale})"></iframe></div><div class="base"></div>`;
+  document.body.appendChild(el);
+  el.querySelector('iframe').src = base + src;
+}
+const play = (w, d) => { const b = d.querySelector('[data-p="toggle"]'); if (b) b.click(); };
+
+if (scene === 'hero') {
+  document.body.insertAdjacentHTML('beforeend', `<div class="copy"><img src="${base}icons/icon-512.png" alt="">
+    <h1>PULSE</h1><p>Home workouts with a voice coach, and a camera trainer that counts your reps and checks your form.</p>
+    <div class="chips"><span>HIIT</span><span>Strength</span><span>Pilates</span><span>Camera form coach</span><span>Works offline</span></div></div>`);
+  phone(1210, 150, 'index.html#/progress', 5);
+  phone(700, 150, 'index.html#/today', -5);
+  phone(950, 100, 'index.html?demo=strengthA&step=14', 0, play);
+}
+if (scene === 'trainer') {
+  const CODE = '615243';
+  laptop(70, 110, 1280, 800, .82, `trainer.html?sim=squat&auto=1&code=${CODE}`);
+  setTimeout(() => phone(1170, 150, `index.html?pair=${CODE}&demo=strengthA&step=14`, 0, (w, d) => {
+    play(w, d);
+    // enlarge the live form view once it arrives
+    const iv = setInterval(() => { const v = d.querySelector('[data-r="camview"]'); if (v && !v.hidden) { v.classList.add('big'); clearInterval(iv); } }, 300);
+  }), 2500);
+}
+if (scene === 'strip') {
+  const shots = [['index.html#/plan', 'Weekly plan'], ['index.html?demo=hiit&step=32', 'HIIT, with a breathing guide'], ['index.html?demo=pilatesB&step=15', 'Pilates, one side at a time'], ['index.html#/progress', 'Progress and form']];
+  shots.forEach(([src, label], i) => {
+    const x = 60 + i * 380;
+    phone(x, 40, src, 0, (w, d) => {
+      if (/demo/.test(src)) play(w, d);
+      if (/progress/.test(src) && i === 3) { const h = [...d.querySelectorAll('.section-h h3')].find(e => /Form/.test(e.textContent)); if (h) w.scrollTo(0, h.getBoundingClientRect().top + w.scrollY - 60); }
+    });
+    document.body.insertAdjacentHTML('beforeend', `<div class="label" style="left:${x}px;top:766px">${label}</div>`);
+  });
+}
+</script>
+</body>
+</html>
