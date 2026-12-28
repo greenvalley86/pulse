@@ -440,7 +440,7 @@ function onCal(events) {
     if (e.stage === 'go') { feedback('Now 3 slow, good reps.'); voice.say(VL.say(e.say), true, true); }
     else if (e.stage === 'rep') { flash(String(e.count), 'good'); voice.say(VL.count(e.count), true, true); }
     else if (e.stage === 'done') {
-      calStore[st.ex] = Object.assign(e.cal, { at: Date.now() }); saveCal();
+      calStore[st.ex] = Object.assign(e.cal, { at: Date.now() }); saveCal(); syncNow();
       calib = null; resetSet(false); calUI();
       feedback(`Calibrated: your range is ${Math.abs(e.cal.peak - e.cal.rest)}°.`, 'good');
       setTimeout(() => voice.say(VL.say(e.say), false, true), 900);
@@ -631,6 +631,7 @@ function startPairing() {
     onCode: c => { st.code = c; persist(); pairUI(); },
     onConnect: () => {
       pair.linked = true; pair.step = null; pair.tracked = false; pairUI();
+      syncNow();
       pair.h.send({ t: 'hello', v: 1, tracking: running });
       voice.say(VL.phoneLinked(), true, true);
     },
@@ -649,7 +650,21 @@ function stopPairing() {
   st.pair = false; persist(); pairUI();
 }
 // messages from the phone: {t:'step', key, ex, target, name, side, rest, run}  {t:'run', on}  {t:'end'}
+// ---------------------------------------------------------------- history sync with the paired phone
+// Both phones swap workout history, form log and calibration on pairing (js/sync.js), so the calendar
+// and Progress match whichever phone ran the workout.
+function syncNow() { if (pair.h && pair.linked) PulseSync.send(m => pair.h.send(m), PulseSync.payload(PulseSync.loadState())); }
+function onSync(full) {
+  const s = PulseSync.loadState(), r = PulseSync.apply(s, full);
+  if (r.changed) PulseSync.saveState(s);
+  if (r.cal) {
+    // calibration done on the other phone: use it here too
+    try { Object.assign(calStore, JSON.parse(localStorage.getItem('pulse.trainer.cal')) || {}); } catch (e) { /* ignore */ }
+    calUI(); if (!setDone && !reps.length) resetSet(false);
+  }
+}
 function onPhone(m) {
+  if (m.t === 'syncpart') { const full = PulseSync.receive(m); if (full) onSync(full); return; }
   if (m.t === 'step') {
     const same = pair.step && pair.step.key === m.key;
     pair.step = m; pair.run = m.run !== false;
@@ -668,6 +683,11 @@ function onPhone(m) {
   else if (m.t === 'end') { videoWanted(false); pair.step = null; pair.tracked = false; pairUI(); feedback('Workout complete. Nice work!', 'good'); }
 }
 
+// one app, two roles: go back to being the workout phone
+$('#roleBtn').addEventListener('click', () => {
+  const s = PulseSync.loadState(); s.settings = Object.assign({}, s.settings, { role: 'workout' }); PulseSync.saveState(s);
+  stop(); location.href = 'index.html';
+});
 $('#camSel').addEventListener('change', e => { if (running && !SIM) switchCamera(e.target.value); else { st.cam = e.target.value; persist(); } });
 // installed as a home-screen app: same service worker as PULSE, so updates arrive on their own
 // (reloads when a new version takes over, but never while the camera is running)

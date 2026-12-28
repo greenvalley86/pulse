@@ -76,3 +76,5 @@ body.trainer { overflow: auto; }
 .t-cal-btns { display: flex; align-items: center; gap: 10px; }
 .t-link { background: none; color: var(--text-2); font-size: 14px; font-weight: 600; padding: 4px; }
 .t-cal-note { margin: 0 4px 14px; }
+
+.t-role { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

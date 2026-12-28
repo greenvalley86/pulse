@@ -11,7 +11,15 @@
   const saved = load();
   // history: { 'YYYY-MM-DD': [workoutId, ...] } kept forever. mins: actual minutes per day (newer entries).
   // form: { 'YYYY-MM-DD': [{ w, ex, n, good, total, avg, top }] } set summaries from the camera trainer
-  const state = { settings: Object.assign({}, DEFAULTS, saved.settings || {}), form: saved.form || {}, history: saved.history || {}, mins: saved.mins || {}, kcal: saved.kcal || {}, lastBackup: saved.lastBackup || null };
+  // mine/others/dev: per-device ledgers so both paired phones show the same history (js/sync.js);
+  // history/mins/kcal/form are the combined view, recomputed from them
+  const state = { settings: Object.assign({}, DEFAULTS, saved.settings || {}), form: saved.form || {}, history: saved.history || {}, mins: saved.mins || {}, kcal: saved.kcal || {}, lastBackup: saved.lastBackup || null,
+    dev: saved.dev, mine: saved.mine, others: saved.others };
+  const freshLedger = !(saved.dev && saved.mine);
+  window.PulseSync.ensure(state);
+  if (freshLedger) save();
+  // this phone is set up as the camera trainer: open that instead (the trainer page has a button back)
+  if (state.settings.role === 'trainer' && !/[?&](demo|pair|workout)=/.test(location.search)) location.replace('trainer.html');
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ } }
 
   // ---------------------------------------------------------------- utils
@@ -449,18 +457,19 @@
       const mine = state.history[k] || [], theirs = data.history[k].filter(id => typeof id === 'string' && D.WORKOUTS[id]);
       const cnt = a => a.reduce((m, id) => (m[id] = (m[id] || 0) + 1, m), {});
       const cm = cnt(mine), ct = cnt(theirs), out = mine.slice();
-      for (const id in ct) for (let i = cm[id] || 0; i < ct[id]; i++) { out.push(id); added++; }
-      if (out.length) state.history[k] = out;
+      // what the backup has beyond what this phone already shows goes into this phone's own ledger
+      const my = state.mine;
+      for (const id in ct) for (let i = cm[id] || 0; i < ct[id]; i++) { (my.history[k] = my.history[k] || []).push(id); added++; }
       const tm = data.mins && +data.mins[k];
-      if (tm > 0 && tm < 600) state.mins[k] = Math.max(state.mins[k] || 0, Math.round(tm));
+      if (tm > 0 && tm < 600 && tm > (state.mins[k] || 0)) my.mins[k] = (my.mins[k] || 0) + Math.round(tm - (state.mins[k] || 0));
       const tc = data.kcal && +data.kcal[k];
-      if (tc > 0 && tc < 5000) state.kcal[k] = Math.max(state.kcal[k] || 0, Math.round(tc));
+      if (tc > 0 && tc < 5000 && tc > (state.kcal[k] || 0)) my.kcal[k] = (my.kcal[k] || 0) + Math.round(tc - (state.kcal[k] || 0));
     }
     // camera trainer set summaries: take a day's list from the backup if this device has none for that day
     if (data.form && typeof data.form === 'object') for (const k of Object.keys(data.form)) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(data.form[k]) && !state.form[k]) state.form[k] = data.form[k].filter(r => r && typeof r.n === 'string').slice(0, 100);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(data.form[k]) && !state.form[k]) state.mine.form[k] = data.form[k].filter(r => r && typeof r.n === 'string').slice(0, 100);
     }
-    save(); route();
+    PulseSync.touched(state); save(); route(); syncNow();
     toast(added ? `Restored ${added} workout${added === 1 ? '' : 's'}` : 'Already up to date');
   }
 
@@ -502,10 +511,11 @@
       <div class="group-h">Camera trainer</div>
       <div class="group glass">
         <div class="cell"><div><div class="lbl">Trainer</div><div class="hint" data-trainer-state>${esc(trainerHint())}</div></div>${st.trainerCode ? '<button class="btn-mini press" data-pair="off">Unpair</button>' : '<button class="btn-mini press" data-pair="on">Pair</button>'}</div>
+        <div class="cell"><div><div class="lbl">Use this phone as the trainer</div><div class="hint">Its camera tracks you while your other phone runs the workout</div></div><button class="btn-mini press" data-role="trainer">Switch</button></div>
         <div class="cell"><div><div class="lbl">Form coaching</div><div class="hint">${({ relaxed: 'Only bigger form issues, once they repeat', normal: 'Every form and tempo call', strict: 'Every call, and fatigue checks trip sooner' })[st.formLevel] || ''}</div></div>${seg('formLevel', ['relaxed', 'normal', 'strict'], v => v[0].toUpperCase() + v.slice(1))}</div>
         <div class="cell"><div><div class="lbl">Show camera view</div><div class="hint">See yourself with the tracking lines during a workout</div></div>${sw('camView')}</div>
       </div>
-      <p class="group-foot">Open ${esc(trainerUrl())} on a laptop or a spare phone and tap Pair phone. Its camera counts your reps and checks your form on most strength moves and several Pilates moves. Your phone speaks the feedback and moves on when the set is done. With Show camera view on, a small live view goes straight from the trainer to this phone during a workout and is never recorded or uploaded.</p>
+      <p class="group-foot">On your other phone, tap Switch above to make it the trainer (or open ${esc(trainerUrl())} on a laptop), then tap Pair phone. When the phones pair they share workout history, so your calendar and Progress match on both. Its camera counts your reps and checks your form on most strength moves and several Pilates moves. Your phone speaks the feedback and moves on when the set is done. With Show camera view on, a small live view goes straight from the trainer to this phone during a workout and is never recorded or uploaded.</p>
       <div class="group-h">Backup</div>
       <div class="group glass">
         <button class="cell press" data-export style="width:100%;text-align:left"><div><div class="lbl">Export backup</div><div class="hint">${state.lastBackup ? 'Last backup ' + new Date(state.lastBackup).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Never backed up'}</div></div><span class="cell-ic">${icon('share')}</span></button>
@@ -629,6 +639,7 @@
     if (t.dataset.ex) { const idx = +t.dataset.ex.split(':')[1]; openSheet(viewWorkout.flat[idx], D.WORKOUTS[t.dataset.ex.split(':')[0]]); return; }
     if (t.dataset.body) { state.settings.body = t.dataset.body; save(); route(); return; }
     if (t.dataset.set) { const v = t.dataset.val; state.settings[t.dataset.set] = v === '' || isNaN(+v) ? v : +v; save(); route(); return; }
+    if (t.dataset.role === 'trainer') { state.settings.role = 'trainer'; save(); location.href = 'trainer.html'; return; }
     if (t.dataset.pair) {
       if (t.dataset.pair === 'on') openPairSheet();
       else { disconnectTrainer(); state.settings.trainerCode = ''; save(); toast('Trainer unpaired'); route(); }
@@ -982,14 +993,15 @@
     p.running = false; p.finished = true; p.tracked = false; showCamView();
     if (trainer.connected) trainer.j.send({ t: 'end' });
     const k = dateKey(today());
-    state.history[k] = (state.history[k] || []).concat(p.w.id);
+    const my = state.mine;
+    my.history[k] = (my.history[k] || []).concat(p.w.id);
     const actualMin = Math.max(1, Math.round((Date.now() - p.startedAt) / 60000));
-    state.mins[k] = (state.mins[k] || 0) + actualMin;
+    my.mins[k] = (my.mins[k] || 0) + actualMin;
     // scale the plan's estimate by how much of it was done (skips shorten it; pauses don't count extra)
     const planned = kcalFor(p.w, p.steps), plannedMin = D.totalSeconds(p.steps) / 60;
     const kc = planned ? Math.round(planned * Math.min(1, actualMin / plannedMin)) : 0;
-    if (kc) state.kcal[k] = (state.kcal[k] || 0) + kc;
-    save();
+    if (kc) my.kcal[k] = (my.kcal[k] || 0) + kc;
+    PulseSync.touched(state); save(); syncNow();
     keepAwake(false);
     audio.chime(true); setTimeout(() => audio.chime(true), 350);
     voice.say(PulseVoice.L.finish());
@@ -1059,6 +1071,8 @@
     if (show && v.srcObject !== trainer.stream) { v.srcObject = trainer.stream; v.play().catch(() => {}); }
     if (!show && v.srcObject) v.srcObject = null;
   }
+  // send this phone's workout history (and anything it knows from other phones) to the paired phone
+  function syncNow() { if (trainer.j && trainer.connected) PulseSync.send(m => trainer.j.send(m), PulseSync.payload(state)); }
   function trackable(s) { return !!(trainer.connected && trainer.tracking && s && s.isReps && window.PulseMotion && PulseMotion.forAnim(s.a)); }
   function trainerChip() {
     if (!player || !player.r.cam) return;
@@ -1096,6 +1110,11 @@
     if (m.t === 'hello' || m.t === 'tracking') { trainer.tracking = m.t === 'hello' ? !!m.tracking : !!m.on; refreshTrainer(); retrack(); return; }
     // effort and pace coaching on moves the camera doesn't count: only for the step it was meant for
     // rough count for the interval that just ended: queued after the rest announcement
+    if (m.t === 'syncpart') {
+      const full = PulseSync.receive(m);
+      if (full) { const r = PulseSync.apply(state, full); if (r.changed) { save(); if (!player) route(); } }
+      return;
+    }
     if (m.t === 'inpos') { if (player && player.waitPos && m.key === stepKey()) { player.waitPos = 0; audio.chime(true); } return; }
     if (m.t === 'tally') { if (player && !player.finished && m.key === trainer.prevKey && Array.isArray(m.parts)) voice.say(m.parts.map(String), true); return; }
     if (m.t === 'coach') { if (player && player.running && !player.finished && m.key === stepKey() && Array.isArray(m.parts)) voice.say(m.parts.map(String), true); return; }
@@ -1108,7 +1127,7 @@
       if (m.key === stepKey() && m.total > 0) {
         const top = Array.isArray(m.top) ? m.top.filter(x => Array.isArray(x)).map(x => [String(x[0]).slice(0, 80), +x[1] || 0]) : [];
         const rec = { w: player.w.id, ex: String(m.ex || ''), n: String(player.steps[player.i].n || m.name).slice(0, 40), good: +m.good || 0, total: +m.total || 0, avg: +m.avg || 0, top };
-        const k = dateKey(today()); (state.form[k] = state.form[k] || []).push(rec); save();
+        const k = dateKey(today()); (state.mine.form[k] = state.mine.form[k] || []).push(rec); PulseSync.touched(state); save();
         player.formSets = (player.formSets || []).concat(rec);
         toast(`${rec.good} of ${rec.total} good reps${top[0] ? ' · ' + top[0][0].toLowerCase() + ' ×' + top[0][1] : ''}`);
       }
@@ -1119,7 +1138,7 @@
     trainer.msg = 'Connecting…';
     trainer.j = PulseLink.join(state.settings.trainerCode, {
       onOpen: () => {
-        trainer.connected = true; trainer.msg = ''; refreshTrainer(); sendStep(); sendVideoWish();
+        trainer.connected = true; trainer.msg = ''; refreshTrainer(); sendStep(); sendVideoWish(); syncNow();
         if (player) voice.say(PulseVoice.L.trainerLinked(), true); else toast('Trainer connected');
       },
       onMessage: onTrainer,
@@ -1145,7 +1164,7 @@
   function openPairSheet() {
     const wrap = document.createElement('div'); wrap.className = 'sheet-wrap';
     wrap.innerHTML = `<div class="sheet glass strong"><div class="grab"></div><h2 class="title2" style="text-align:center">Pair with the trainer</h2>
-      <p class="sub" style="text-align:center;margin:6px 0 16px">On the laptop or spare phone, open <b>${esc(trainerUrl())}</b> and tap <b>Pair phone</b>. Then enter the code it shows.</p>
+      <p class="sub" style="text-align:center;margin:6px 0 16px">On your other phone, open PULSE → Settings → <b>Use this phone as the trainer</b> (or open <b>${esc(trainerUrl())}</b> on a laptop) and tap <b>Pair phone</b>. Then enter the code it shows.</p>
       <input class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="Pairing code" data-code>
       <button class="btn-primary" data-x="pair" style="margin-top:16px">Pair</button>
       <button class="btn-glass press" data-x="cancel" style="width:100%;margin-top:8px">Cancel</button></div>`;
