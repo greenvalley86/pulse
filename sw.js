@@ -1,6 +1,6 @@
 /* PULSE service worker: caches the whole app so it runs offline.
    Bump VERSION whenever you change any file, so phones pick up the update. */
-const VERSION = 'pulse-v11';
+const VERSION = 'pulse-v12';
 // Recorded coach voice: its own cache so the clips survive app updates and download only once
 const VOICE = 'pulse-voice';
 const ASSETS = [
@@ -20,7 +20,14 @@ const ASSETS = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
-  'icons/favicon.png'
+  'icons/favicon.png',
+  'trainer.html',
+  'css/trainer.css',
+  'js/trainer.js',
+  'manifest-trainer.webmanifest',
+  'icons/trainer-192.png',
+  'icons/trainer-512.png',
+  'icons/trainer-apple-touch-icon.png'
 ];
 
 self.addEventListener('install', e => {

@@ -301,6 +301,7 @@ function stop() {
   $('#stage').classList.remove('on');
   status('Camera off', '');
   if (pair.linked) pair.h.send({ t: 'tracking', on: false }); // the phone goes back to its timer
+  window.dispatchEvent(new Event('pulse-camera-off'));
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   window.PulseVoice.stop();
   pairUI();
@@ -481,6 +482,19 @@ function onPhone(m) {
 }
 
 $('#camSel').addEventListener('change', e => { if (running && !SIM) switchCamera(e.target.value); else { st.cam = e.target.value; persist(); } });
+// installed as a home-screen app: same service worker as PULSE, so updates arrive on their own
+// (reloads when a new version takes over, but never while the camera is running)
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    const go = () => location.reload();
+    if (!running) go(); else window.addEventListener('pulse-camera-off', go, { once: true });
+  });
+}
 renderPicker();
 pairUI();
 if (st.pair || params.get('code')) startPairing();
